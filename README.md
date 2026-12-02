@@ -12,7 +12,7 @@ since these are all in .html files they work on most operating systems and most 
 
 ## -NES EMULATOR
 
-<img width="1016" height="1021" alt="Screenshot 2026-12-02 at 3 39 26 PM" src="https://github.com/user-attachments/assets/f93217ac-0241-4ced-b31b-45dc76ec4ec0" />
+<img width="1016/2" height="1021/2" alt="Screenshot 2026-12-02 at 3 39 26 PM" src="https://github.com/user-attachments/assets/f93217ac-0241-4ced-b31b-45dc76ec4ec0" />
 a pretty standard NES emulator works well and has TAS functionality, just drag and drop your .nes file and it should work.
 
 
