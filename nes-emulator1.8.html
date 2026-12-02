@@ -1,0 +1,613 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NES Emulator</title>
+<style>
+body{margin:0;background:#111;color:#ddd;font:14px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px}
+h1{font-size:18px;margin:0}canvas{width:min(96vw,calc(80vh*256/240));aspect-ratio:256/240;image-rendering:pixelated;background:#000;border:2px solid #333}
+button{background:#2a2a2a;color:#eee;border:1px solid #555;border-radius:6px;padding:6px 12px;cursor:pointer}button:hover{background:#3a3a3a}
+#ctl{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;max-width:760px;margin-top:8px}#ctl div{display:flex;justify-content:space-between;gap:6px;align-items:center}#ctl button{min-width:80px;font-size:12px}
+canvas:fullscreen{width:100vw;height:100vh;object-fit:contain;border:0;background:#000}
+details{max-width:780px;width:100%}#drop.o{outline:2px dashed #6af}
+dialog{background:#1b1b1b;color:#ddd;border:1px solid #555;border-radius:10px;max-width:760px;width:92vw;max-height:88vh}dialog::backdrop{background:#000a}
+#gen{display:grid;gap:8px}#gen label{display:flex;justify-content:space-between;gap:10px;align-items:center}#bind{display:grid;grid-template-columns:1.1fr 1fr 1fr 1fr;gap:4px;align-items:center}#bind button{font-size:12px}
+#main{display:flex;gap:14px;align-items:flex-start;justify-content:center;flex-wrap:wrap;width:100%}#main.tas canvas#cv{width:min(46vw,calc(78vh*256/240))}#tp{width:min(46vw,640px)}#cv:fullscreen{width:100vw!important;height:100vh!important}@media(max-width:800px){#main.tas canvas#cv{width:min(96vw,calc(60vh*256/240))}#tp{width:96vw}}#tp .tb{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}#rollwrap{position:relative;height:min(64vh,460px);overflow-y:scroll;overflow-x:hidden;border:1px solid #444;background:#161616;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}#rollsp{position:absolute;left:0;top:0;width:1px;pointer-events:none}#pr{position:sticky;top:0;left:0;display:block;width:100%;height:100%;image-rendering:auto;cursor:crosshair;touch-action:pan-y}
+#tp{width:min(46vw,640px)}.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}.tabs .on{background:#3a4a6a}.row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;align-items:center}.st{font-size:12px;color:#aab;margin:4px 0}#minfo{font:11px/1.35 monospace;white-space:pre-wrap;color:#9ab;margin:6px 0}#tp input:not([type=range]):not([type=checkbox]),#tp select{background:#222;color:#eee;border:1px solid #555;border-radius:4px;padding:4px}
+.transport button{font-size:18px;padding:8px 14px;min-width:48px}#edp{min-width:110px}
+</style></head><body>
+<h1>NES Emulator</h1>
+<div id="drop"><button id="bl">Load ROM…</button><input type="file" id="f" accept=".nes" hidden><input type="file" id="fsv" accept=".sav" hidden> <span id="st">Choose or drop a .nes ROM you own to begin.</span></div>
+<div id="main"><div id="gm" style="display:flex;flex-direction:column;align-items:center;gap:10px"><canvas id="cv" width="256" height="240"></canvas>
+<div><button id="bp">Pause</button> <button id="brs">Reset</button> <button id="bs">Save state</button> <button id="bld">Load state</button> <button id="bf">Fullscreen</button> <button id="bm">⚙ Settings</button> <button id="bt">TAS</button></div></div>
+<div id="tp" hidden>
+<div class="tabs"><button data-t="mv" class="on">Movie</button><button data-t="hi">History</button><button data-t="ed">Editor</button><button data-t="ov">Overlay &amp; speed</button></div>
+<div id="ts" class="st"></div>
+<div id="t_mv" class="tab">
+<div class="row"><label>Start from <select id="mstart"><option value="power">Power-on</option><option value="state">Current state</option></select></label></div>
+<div class="row"><label>Author <input id="mauth" placeholder="your name"></label></div>
+<div class="row"><label>Description <input id="mdesc" placeholder="notes about this movie"></label></div>
+<div class="row"><button id="tr">● Record</button><button id="tpl">▶ Play</button><button id="tst">■ Stop</button></div>
+<div class="row"><button id="tim">Import…</button><button id="tex">Export movie</button><button id="tex2">Export FM2</button><button id="tcl">Clear</button></div>
+<pre id="minfo"></pre></div>
+<div id="t_hi" class="tab" hidden>
+<p class="st">Rewinds through everything played since power-on or the last state load. Opening this tab pauses the game.</p>
+<input type="range" id="hsl" min="0" max="0" value="0" style="width:100%"><div id="htime" class="st"></div>
+<div class="row"><label>Go to frame <input id="hgo" type="number" min="0" style="width:90px"></label><button id="hgb">Go</button></div>
+<div class="row"><button id="hb">◀ Frame</button><button id="hp">▶ Play</button><button id="hf">Frame ▶</button><button id="hms">Mark start</button><button id="hme">Mark end</button></div>
+<div class="row"><button id="hres">Resume gameplay here</button><button id="hst">Save state here</button><button id="hex">Export range as movie</button></div>
+<div class="row"><label>History length (minutes, 0 = off) <input id="hmin" type="number" min="0" max="30" value="5" style="width:60px"></label></div></div>
+<div id="t_ed" class="tab" hidden>
+<div class="row transport"><button id="edb0" title="Jump to the first frame">⏮</button><button id="edb1" title="Back one frame">◀|</button><button id="edp" title="Play / pause">▶ Play</button><button id="edf" title="Advance one frame">|▶</button><span id="edpos" class="st"></span></div>
+<p class="st">Tap or drag across a frame number to jump there. Tapping a frame past the end adds blank frames up to it.</p>
+<div class="row"><button id="trh">Rec from here</button><button id="tin">Insert frame</button><button id="tdl">Delete frame</button></div>
+<div class="row"><label><input type="checkbox" id="edfollow" checked> Follow playhead</label><button id="edpaint" title="When on, dragging paints notes instead of scrolling (touch screens)">✎ Paint: off</button></div>
+<div id="rollwrap"><div id="rollsp"></div><canvas id="pr" width="560" height="420"></canvas></div></div>
+<div id="t_ov" class="tab" hidden>
+<div class="row"><label><input type="checkbox" id="ovIcon"> Show play / record icon</label></div>
+<div class="row"><label><input type="checkbox" id="ovFrame"> Show frame counter and time</label></div>
+<div class="row"><label><input type="checkbox" id="ovLag"> Show lag counter</label></div>
+<div class="row"><label><input type="checkbox" id="ovIn"> Show input display</label></div>
+<div class="row"><label>Emulation speed <select id="spd"><option value="0.25">25%</option><option value="0.5">50%</option><option value="1" selected>100%</option><option value="2">200%</option><option value="4">400%</option><option value="8">800%</option></select></label></div></div>
+<input type="file" id="tfi" accept=".nesm,.fm2,.txt" hidden></div></div>
+<dialog id="sm"><div style="display:flex;justify-content:space-between;align-items:center"><b>Settings</b><button id="smx">Close</button></div>
+<h3>General</h3><div id="gen"></div><h3>Controls</h3><p id="gpl" style="font-size:12px"></p><div id="bind"></div></dialog>
+<script>
+'use strict';
+const $=s=>document.querySelector(s);
+// ---------- CPU / bus state ----------
+let A=0,X=0,Y=0,S=0xfd,PC=0,P=0x24,iPre=0,nmiPend=0,nmiNew=0,irqSeen=0,cyc=0,ob=0,stall=0,ram=new Uint8Array(2048);
+// ---------- PPU state ----------
+let ctrl=0,mask=0,status=0,oamA=0,va=0,ta=0,fx=0,w=0,rbuf=0,lat=0,sl=0,dot=0,odd=0,gd=0,nmiOut=0,vsup=0,frameDone=0;
+let bgLo=0,bgHi=0,atLo=0,atHi=0,ntb=0,atl=0,tlo=0,thi=0,scnt=0,s0f=0;
+let vram=new Uint8Array(4096),oam=new Uint8Array(256),pal=new Uint8Array(32);
+let sx=new Uint8Array(8),sa=new Uint8Array(8),slo=new Uint8Array(8),shi=new Uint8Array(8),sb=new Uint8Array(8);
+let sh=[0,0],st=0,btn=[0,0],polled=0;
+// ---------- APU state ----------
+const mkP=i=>({i,en:0,len:0,halt:0,duty:0,dp:0,per:0,cnt:0,cv:0,vol:0,es:0,ed:0,dec:0,se:0,sp:0,sn:0,ss:0,sd:0,sr:0});
+let fc=0,fm=0,fi=0,fd=0,fIrq=0,dIrq=0;
+let PU=[mkP(0),mkP(1)],TR={en:0,len:0,ctl:0,lr:0,lin:0,lf:0,per:0,cnt:0,seq:0};
+let NO={en:0,len:0,halt:0,cv:0,vol:0,es:0,ed:0,dec:0,mode:0,per:4,cnt:0,sr:1};
+let DM={en:0,irqE:0,loop:0,rate:428,cnt:428,out:0,addr:0xc000,len:0,ca:0xc000,rem:0,buf:-1,sh:0,bits:8,sil:1};
+const LEN=[10,254,20,2,40,4,80,6,160,8,60,10,14,12,26,14,12,16,24,18,48,20,96,22,192,24,72,26,16,28,32,30];
+const DUTY=[[0,1,0,0,0,0,0,0],[0,1,1,0,0,0,0,0],[0,1,1,1,1,0,0,0],[1,0,0,1,1,1,1,1]];
+const NP=[4,8,16,32,64,96,128,160,202,254,380,508,762,1016,2034,4068];
+const DR=[428,380,340,320,286,254,226,214,190,160,142,128,106,84,72,54];
+const SV='A,X,Y,S,PC,P,iPre,nmiPend,nmiNew,irqSeen,cyc,ob,stall,ram,ctrl,mask,status,oamA,va,ta,fx,w,rbuf,lat,sl,dot,odd,gd,nmiOut,vsup,bgLo,bgHi,atLo,atHi,ntb,atl,tlo,thi,scnt,s0f,vram,oam,pal,sx,sa,slo,shi,sb,sh,st,fc,fm,fi,fd,fIrq,dIrq,PU,TR,NO,DM';
+const cl=o=>ArrayBuffer.isView(o)?o.slice():Array.isArray(o)?o.map(cl):o&&typeof o=='object'?Object.fromEntries(Object.entries(o).filter(e=>typeof e[1]!='function').map(([k,x])=>[k,cl(x)])):o;
+// ---------- video ----------
+const cv=$('#cv'),ctx=cv.getContext('2d'),img=ctx.createImageData(256,240),fb=new Uint32Array(img.data.buffer),pal32=new Uint32Array(512);
+const REV=new Uint8Array(256);for(let i=0;i<256;i++){let r=0;for(let k=0;k<8;k++)r|=(i>>k&1)<<(7-k);REV[i]=r}
+{const H='666666 002A88 1412A7 3B00A4 5C007E 6E0040 6C0600 561D00 333500 0B4800 005200 004F08 00404D 000000 000000 000000 ADADAD 155FD9 4240FF 7527FE A01ACC B71E7B B53120 994E00 6B6D00 388700 0C9300 008F32 007C8D 000000 000000 000000 FFFEFF 64B0FF 9290FF C676FF F36AFF FE6ECC FE8170 EA9E22 BCBE00 88D800 5CE430 45E082 48CDDE 4F4F4F 000000 000000 FFFEFF C0DFFF D3D2FF E8C8FF FBC2FF FEC4EA FECCC5 F7D8A5 E4E594 CFEF96 BDF4AB B3F3CC B5EBF2 B8B8B8 000000 000000'.split(' ');
+for(let e=0;e<8;e++)for(let i=0;i<64;i++){let c=parseInt(H[i],16),r=c>>16,g=c>>8&255,b=c&255;if(e&1){g*=.75;b*=.75}if(e&2){r*=.75;b*=.75}if(e&4){r*=.75;g*=.75}pal32[e<<6|i]=0xff000000|(b|0)<<16|(g|0)<<8|(r|0)}}
+// ---------- cartridge / mappers ----------
+let cart=null,m=null;
+const chrR=a=>m.cr?m.cr[a]:cart.chr[(m.cb[a>>10]%m.nc<<10)+(a&1023)];
+const prgR=a=>cart.prg[(m.pb[a>>13&3]%m.np<<13)+(a&8191)];
+function mkMapper(){
+ const id=cart.id,np=cart.prg.length>>13,nc=cart.chrRam?8:Math.max(1,cart.chr.length>>10);
+ const mm={pb:[0,1,2,3],cb:[0,1,2,3,4,5,6,7],ram:new Uint8Array(8192),cr:cart.chrRam?new Uint8Array(8192):null,mir:cart.mir,irq:0,np,nc,a:null,bc:0,w(){}};
+ const p32=b=>{for(let k=0;k<4;k++)mm.pb[k]=b*4+k},c8=b=>{for(let k=0;k<8;k++)mm.cb[k]=b*8+k};
+ switch(id){
+ case 0:break;
+ case 2:mm.pb[2]=np-2;mm.pb[3]=np-1;mm.w=(a,v)=>{mm.pb[0]=(v&15)*2;mm.pb[1]=(v&15)*2+1};break;
+ case 3:mm.w=(a,v)=>c8(v&3);break;
+ case 7:mm.mir=2;mm.w=(a,v)=>{p32(v&7);mm.mir=v&16?3:2};break;
+ case 66:mm.w=(a,v)=>{p32(v>>4&3);c8(v&3)};break;
+ case 1:{mm.sr=16;mm.rg=[12,0,0,0];
+  const sync=()=>{const c=mm.rg[0],pm=c>>2&3,r3=mm.rg[3]&15;mm.mir=[2,3,1,0][c&3];
+   if(pm<2)p32(r3>>1);else if(pm==2){mm.pb=[0,1,r3*2,r3*2+1]}else mm.pb=[r3*2,r3*2+1,np-2,np-1];
+   if(c&16){for(let k=0;k<4;k++){mm.cb[k]=mm.rg[1]*4+k;mm.cb[k+4]=mm.rg[2]*4+k}}else for(let k=0;k<8;k++)mm.cb[k]=(mm.rg[1]&30)*4+k};
+  mm.w=(a,v)=>{if(v&128){mm.sr=16;mm.rg[0]|=12}else{const f=mm.sr&1;mm.sr=mm.sr>>1|(v&1)<<4;if(f){mm.rg[a>>13&3]=mm.sr;mm.sr=16}}sync()};sync();break}
+ case 4:case 206:{mm.bs=0;mm.rg=[0,2,4,5,6,7,0,1];mm.lat=0;mm.rl=0;mm.cnt=0;mm.en=0;mm.ph=0;mm.fall=0;
+  const sync=()=>{const r=mm.rg,i=mm.bs&0x80?4:0,c=[r[0]&254,r[0]|1,r[1]&254,r[1]|1,r[2],r[3],r[4],r[5]];
+   for(let k=0;k<8;k++)mm.cb[k]=c[k+i&7];mm.pb=mm.bs&0x40?[np-2,r[7],r[6],np-1]:[r[6],r[7],np-2,np-1]};
+  mm.w=(a,v)=>{if(id==206&&a>=0xa000)return;switch((a>>13&3)*2+(a&1)){case 0:mm.bs=id==206?v&7:v;sync();break;case 1:mm.rg[mm.bs&7]=v;sync();break;
+   case 2:if(cart.mir!=4)mm.mir=v&1?0:1;break;case 4:mm.lat=v;break;case 5:mm.cnt=0;mm.rl=1;break;case 6:mm.en=0;mm.irq=0;break;case 7:mm.en=1}};
+  const clk=()=>{if(!mm.cnt||mm.rl){mm.cnt=mm.lat;mm.rl=0}else mm.cnt--;if(!mm.cnt&&mm.en)mm.irq=1};
+  mm.a=a=>{if(a&0x1000){if(!mm.ph&&gd-mm.fall>=12)clk();mm.ph=1}else if(mm.ph){mm.ph=0;mm.fall=gd}};sync();break}
+ case 9:case 10:{const w10=id==10;mm.cr9=[0,0,0,0];mm.lt=[1,1];mm.pb=w10?[0,1,np-2,np-1]:[0,np-3,np-2,np-1];
+  const sync=()=>{for(let k=0;k<4;k++){mm.cb[k]=mm.cr9[mm.lt[0]]*4+k;mm.cb[k+4]=mm.cr9[2+mm.lt[1]]*4+k}};
+  mm.w=(a,v)=>{switch(a>>12){case 10:if(w10){mm.pb[0]=(v&15)*2;mm.pb[1]=(v&15)*2+1}else mm.pb[0]=v&15;break;case 11:mm.cr9[0]=v&31;break;case 12:mm.cr9[1]=v&31;break;case 13:mm.cr9[2]=v&31;break;case 14:mm.cr9[3]=v&31;break;case 15:mm.mir=v&1?0:1}sync()};
+  mm.pl=a=>{const hi=w10?7:0;let t=-1,q=0;if(a>=0x0fd8&&a<=0x0fd8+hi){q=0;t=0}else if(a>=0x0fe8&&a<=0x0fe8+hi){q=0;t=1}else if(a>=0x1fd8&&a<=0x1fdf){q=1;t=0}else if(a>=0x1fe8&&a<=0x1fef){q=1;t=1}if(t>=0&&mm.lt[q]!=t){mm.lt[q]=t;sync()}};
+  sync();break}
+ case 11:mm.w=(a,v)=>{p32(v&3);c8(v>>4)};break;
+ case 34:mm.w=(a,v)=>p32(v);break;
+ case 71:mm.pb[2]=np-2;mm.pb[3]=np-1;mm.w=(a,v)=>{if(a>=0xc000){mm.pb[0]=(v&15)*2;mm.pb[1]=(v&15)*2+1}else if(a>=0x9000&&a<0xa000)mm.mir=v&16?3:2};break;
+ case 79:mm.lw=(a,v)=>{if((a&0xe100)==0x4100){p32(v>>3&1);c8(v&7)}};break;
+ case 5:{mm.pm=3;mm.cm=3;mm.exm=0;mm.ntm=0;mm.fillT=0;mm.fillA=0;mm.ra=[0,0,0,0,0,0,0,0];mm.rb=[0,0,0,0];mm.up=0;mm.ex=new Uint8Array(1024);
+  mm.irqEn=0;mm.irqPend=0;mm.inf=0;mm.cmp=0;mm.cnt=0;mm.mA=0;mm.mB=0;mm.pr=[255,255,255,255];
+  const psync=()=>{const r=mm.pr,q=mm.pm;if(q==3)mm.pb=[r[0]&127,r[1]&127,r[2]&127,r[3]&127];else if(q==2){const a=r[1]&126;mm.pb=[a,a|1,r[2]&127,r[3]&127]}else if(q==1){const a=r[1]&126,b=r[3]&126;mm.pb=[a,a|1,b,b|1]}else{const a=r[3]&124;mm.pb=[a,a+1,a+2,a+3]}};
+  const csync=bg=>{const q=mm.cm,A=mm.ra,B=mm.rb,cb=mm.cb;
+   if(!bg||!(ctrl&0x20)){if(q==3)for(let k=0;k<8;k++)cb[k]=A[k];else if(q==2)for(let k=0;k<8;k++)cb[k]=A[k|1]*2+(k&1);else if(q==1)for(let k=0;k<8;k++)cb[k]=A[k<4?3:7]*4+(k&3);else for(let k=0;k<8;k++)cb[k]=A[7]*8+k}
+   else{if(q==3)for(let k=0;k<8;k++)cb[k]=B[k&3];else if(q==2)for(let k=0;k<8;k++)cb[k]=B[k&2?3:1]*2+(k&1);else if(q==1)for(let k=0;k<8;k++)cb[k]=B[3]*4+(k&3);else for(let k=0;k<8;k++)cb[k]=B[3]*8+k}};
+  mm.cs=csync;
+  mm.ntr=a=>{const t=a>>10&3,q=mm.ntm>>t*2&3,o=a&1023;if(q<2)return vram[q*1024+o];if(q==2)return mm.exm<2?mm.ex[o]:0;return o<960?mm.fillT:(mm.fillA&3)*0x55};
+  mm.ntw=(a,x)=>{const t=a>>10&3,q=mm.ntm>>t*2&3,o=a&1023;if(q<2)vram[q*1024+o]=x;else if(q==2&&mm.exm<2)mm.ex[o]=x};
+  mm.lw=(a,v)=>{if(a>=0x5c00){mm.ex[a&1023]=v;return}
+   switch(a){case 0x5100:mm.pm=v&3;psync();break;case 0x5101:mm.cm=v&3;csync(0);break;case 0x5104:mm.exm=v&3;break;case 0x5105:mm.ntm=v;break;case 0x5106:mm.fillT=v;break;case 0x5107:mm.fillA=v&3;break;
+    case 0x5114:case 0x5115:case 0x5116:case 0x5117:mm.pr[a-0x5114]=v;psync();break;
+    case 0x5130:mm.up=v&3;break;case 0x5203:mm.cmp=v;break;case 0x5204:mm.irqEn=v>>7&1;mm.irq=mm.irqPend&&mm.irqEn?1:0;break;case 0x5205:mm.mA=v;break;case 0x5206:mm.mB=v;break;
+    default:if(a>=0x5120&&a<=0x5127){mm.ra[a-0x5120]=v|mm.up<<8;csync(0)}else if(a>=0x5128&&a<=0x512b){mm.rb[a-0x5128]=v|mm.up<<8;csync(1)}}};
+  mm.lr=(a,ob)=>{if(a>=0x5c00)return mm.ex[a&1023];if(a==0x5204){const v=(mm.irqPend?128:0)|(mm.inf?64:0);mm.irqPend=0;mm.irq=0;return v}if(a==0x5205)return mm.mA*mm.mB&255;if(a==0x5206)return mm.mA*mm.mB>>8&255;return ob};
+  mm.sl=(sl,rn)=>{if(sl>=240||!rn){mm.inf=0;mm.cnt=0;return}if(!mm.inf){mm.inf=1;mm.cnt=0}else mm.cnt++;if(mm.cmp>0&&mm.cnt==mm.cmp){mm.irqPend=1;if(mm.irqEn)mm.irq=1}};
+  psync();csync(0);break}
+ case 69:{mm.cmd=0;mm.ch=[0,0,0,0,0,0,0,0];mm.cnt=0;mm.ie=0;mm.ic=0;mm.pb=[0,0,0,np-1];
+  const sync=()=>{for(let k=0;k<8;k++)mm.cb[k]=mm.ch[k]};
+  mm.w=(a,v)=>{if(a<0xa000)mm.cmd=v&15;else if(a<0xc000){const c=mm.cmd;if(c<8){mm.ch[c]=v;sync()}else if(c>=9&&c<=11)mm.pb[c-9]=v&63;else if(c==12)mm.mir=[1,0,2,3][v&3];else if(c==13){mm.ie=v&1;mm.ic=v>>7&1;mm.irq=0}else if(c==14)mm.cnt=mm.cnt&0xff00|v;else if(c==15)mm.cnt=mm.cnt&255|v<<8}};
+  mm.cyc=()=>{if(mm.ic){mm.cnt=mm.cnt-1&0xffff;if(mm.cnt==0xffff&&mm.ie)mm.irq=1}};sync();break}
+ case 21:case 22:case 23:case 24:case 25:case 26:{mm.lat=0;mm.cnt=0;mm.ie=0;mm.ia=0;mm.mode=0;mm.pre=0;
+  const vcyc=()=>{if(!mm.ie)return;let c=mm.mode;if(!c){mm.pre-=3;if(mm.pre<=0){mm.pre+=341;c=1}}if(c){if(mm.cnt==255){mm.cnt=mm.lat;mm.irq=1}else mm.cnt++}};
+  mm.cyc=vcyc;
+  if(id==24||id==26){mm.p16=0;mm.p8=0;mm.ch=[0,0,0,0,0,0,0,0];mm.b3=0;   // VRC6 (no expansion audio yet)
+   const sync=()=>{mm.pb=[mm.p16*2,mm.p16*2+1,mm.p8,np-1];for(let k=0;k<8;k++)mm.cb[k]=mm.ch[k];mm.mir=[1,0,2,3][mm.b3>>2&3]};
+   mm.w=(a,v)=>{let r=a&3;if(id==26)r=r>>1|(r&1)<<1;const g=a&0xf000;
+    if(g==0x8000)mm.p16=v&15;else if(g==0xc000)mm.p8=v&31;else if(g==0xb000&&r==3)mm.b3=v;
+    else if(g==0xd000||g==0xe000)mm.ch[(g==0xd000?0:4)+r]=v;
+    else if(g==0xf000){if(r==0)mm.lat=v;else if(r==1){mm.ia=v&1;mm.ie=v>>1&1;mm.mode=v>>2&1;if(mm.ie){mm.cnt=mm.lat;mm.pre=341}mm.irq=0}else if(r==2){mm.irq=0;mm.ie=mm.ia}}sync()};
+   sync();break}
+  mm.pr=[0,0];mm.ch=[0,0,0,0,0,0,0,0];mm.sw=0;                                         // VRC2 / VRC4
+  const reg=a=>{let r;if(id==21)r=a>>1&3|a>>6&3;else if(id==22)r=a>>1&1|(a&1)<<1;else if(id==23)r=a&3|a>>2&3;else r=a>>1&1|(a&1)<<1|a>>3&1|(a>>2&1)<<1;return r&3};
+  const sync=()=>{mm.pb=[mm.sw?np-2:mm.pr[0],mm.pr[1],mm.sw?mm.pr[0]:np-2,np-1];for(let k=0;k<8;k++)mm.cb[k]=id==22?mm.ch[k]>>1:mm.ch[k]};
+  mm.w=(a,v)=>{const g=a&0xf000,r=reg(a);
+   if(g==0x8000)mm.pr[0]=v&31;else if(g==0xa000)mm.pr[1]=v&31;
+   else if(g==0x9000){if(r==0)mm.mir=[1,0,2,3][v&3];else if(r==2)mm.sw=v>>1&1}
+   else if(g>=0xb000&&g<=0xe000){const k=((g-0xb000)>>12)*2+(r>>1);if(r&1)mm.ch[k]=mm.ch[k]&15|(v&31)<<4;else mm.ch[k]=mm.ch[k]&0x1f0|v&15}
+   else if(g==0xf000){if(r==0)mm.lat=mm.lat&0xf0|v&15;else if(r==1)mm.lat=mm.lat&15|(v&15)<<4;else if(r==2){mm.ia=v&1;mm.ie=v>>1&1;mm.mode=v>>2&1;if(mm.ie){mm.cnt=mm.lat;mm.pre=341}mm.irq=0}else{mm.irq=0;mm.ie=mm.ia}}sync()};
+  sync();break}
+ default:return null}
+ return mm}
+// ---------- PPU ----------
+function ntI(a){let t=a>>10&3;switch(m.mir){case 0:t>>=1;break;case 1:t&=1;break;case 2:t=0;break;case 3:t=1}return t<<10|a&1023}
+const palI=a=>{a&=31;return a&3?a:a&15};
+function ppuRd(a){a&=0x3fff;if(a<0x2000){const v=chrR(a);m.pl&&m.pl(a);return v}if(a<0x3f00)return m.ntr?m.ntr(a):vram[ntI(a)];return pal[palI(a)]}
+function ppuWr(a,x){if(a<0x2000){if(m.cr)m.cr[a]=x}else if(a<0x3f00){if(m.ntw)m.ntw(a,x);else vram[ntI(a)]=x}else pal[palI(a)]=x&63}
+const pr=a=>{m.a&&m.a(a);return ppuRd(a)};
+const nmiChk=()=>{const o=status&ctrl&0x80?1:0;if(o&&!nmiOut)nmiNew=1;nmiOut=o};
+function ppuR(r){switch(r){
+ case 2:{const x=status&0xe0|lat&0x1f;if(sl==241&&dot==1)vsup=1;status&=0x7f;w=0;nmiChk();return lat=x}
+ case 4:return lat=rnd()&&sl<240&&dot>=1&&dot<=64?255:oam[oamA]&((oamA&3)==2?0xe3:255);
+ case 7:{const a=va&0x3fff;let x;if(a<0x3f00){x=rbuf;rbuf=ppuRd(a)}else{x=ppuRd(a)&0x3f|lat&0xc0;rbuf=ppuRd(a-0x1000)}bump();return lat=x}
+ default:return lat}}
+function ppuW(r,x){lat=x;switch(r){
+ case 0:if(cyc<29658)return;ctrl=x;ta=ta&0x73ff|(x&3)<<10;nmiChk();break;
+ case 1:if(cyc<29658)return;mask=x;break;
+ case 3:oamA=x;break;
+ case 4:if(rnd())oamA=oamA+4&255;else{oam[oamA]=x;oamA=oamA+1&255}break;
+ case 5:if(cyc<29658)return;if(!w){fx=x&7;ta=ta&0x7fe0|x>>3}else ta=ta&0x0c1f|(x&7)<<12|(x&0xf8)<<2;w^=1;break;
+ case 6:if(cyc<29658)return;if(!w)ta=ta&0xff|(x&0x3f)<<8;else{ta=ta&0x7f00|x;va=ta;m.a&&m.a(va)}w^=1;break;
+ case 7:ppuWr(va&0x3fff,x);bump()}}
+function evalSpr(){const h=ctrl&0x20?16:8;if(m.cs)m.cs(0);let n=0,c=0;s0f=0;
+ for(;n<64&&c<8;n++){const r=sl-oam[n*4];if(r>=0&&r<h){if(!n)s0f=1;const tl=oam[n*4+1],at=oam[n*4+2],row=at&0x80?h-1-r:r;let ad;
+  if(h==16)ad=((tl&1)<<12)+((tl&0xfe)+(row>>3))*16+(row&7);else ad=((ctrl&8)<<9)+tl*16+row;
+  let lo=chrR(ad),hi=chrR(ad+8);if(m.pl){m.pl(ad);m.pl(ad+8)}if(at&0x40){lo=REV[lo];hi=REV[hi]}
+  sx[c]=oam[n*4+3];sa[c]=at;slo[c]=lo;shi[c]=hi;sb[c]=ad>>12&1;c++}}
+ scnt=c;for(let k=c;k<8;k++)sb[k]=h==16?1:ctrl>>3&1;
+ if(c==8){let q=0;for(;n<64;n++){const r=sl-oam[n*4+q];if(r>=0&&r<h){status|=0x20;break}q=q+1&3}}}
+function pixel(x){let bp=0,pl=0,sp=0,spa=0,hit=0;
+ if(mask&8&&(x>=8||mask&2)){const b=15-fx;bp=(bgHi>>b&1)<<1|bgLo>>b&1;if(bp)pl=(atHi>>b&1)<<1|atLo>>b&1}
+ if(mask&0x10&&(x>=8||mask&4))for(let i=0;i<scnt;i++){const c=x-sx[i];if(c>=0&&c<8){const p=(shi[i]>>(7-c)&1)<<1|slo[i]>>(7-c)&1;if(p){sp=p;spa=sa[i];hit=i==0&&s0f;break}}}
+ if(hit&&bp&&x<255)status|=0x40;
+ let ix=sp&&(!bp||!(spa&0x20))?pal[0x10+((spa&3)<<2)+sp]:bp?pal[(pl<<2)+bp]:pal[0];
+ if(mask&1)ix&=0x30;fb[sl*256+x]=pal32[(mask>>5&7)<<6|ix]}
+const rnd=()=>mask&0x18&&(sl<240||sl==261);
+function incX(){if((va&31)==31){va&=~31;va^=0x400}else va++}
+function incY(){if((va&0x7000)!=0x7000)va+=0x1000;else{va&=~0x7000;let y=(va&0x3e0)>>5;if(y==29){y=0;va^=0x800}else if(y==31)y=0;else y++;va=va&~0x3e0|y<<5}}
+function bump(){if(rnd()){incX();incY()}else va=va+(ctrl&4?32:1)&0x7fff;m.a&&m.a(va)}
+function dotStep(){
+ const d=dot,rn=mask&0x18,vis=sl<240;gd++;if(d==4&&m.sl)m.sl(sl,rn);
+ if(sl==241){if(d==1){if(!vsup)status|=0x80;vsup=0;nmiChk();frameDone=1}}
+ else if(sl==261&&d==1){status&=0x1f;nmiChk()}
+ if(vis&&d>=1&&d<=256){if(rn)pixel(d-1);else fb[sl*256+d-1]=pal32[(mask>>5&7)<<6|pal[0]]}
+ if(rn&&(vis||sl==261)){
+  if(d>0&&(d<=256||d>=321&&d<=336)){
+   bgLo=bgLo<<1&0xffff;bgHi=bgHi<<1&0xffff;atLo=atLo<<1&0xffff;atHi=atHi<<1&0xffff;
+   switch(d&7){
+    case 1:ntb=pr(0x2000|va&0xfff);break;
+    case 3:{let at=pr(0x23c0|va&0xc00|va>>4&0x38|va>>2&7);if(va&0x40)at>>=4;if(va&2)at>>=2;atl=at&3;break}
+    case 5:if(m.cs)m.cs(1);tlo=pr(((ctrl&0x10)<<8)+ntb*16+(va>>12&7));break;
+    case 7:if(m.cs)m.cs(1);thi=pr(((ctrl&0x10)<<8)+ntb*16+(va>>12&7)+8);break;
+    case 0:bgLo|=tlo;bgHi|=thi;atLo|=(atl&1)*255;atHi|=(atl>>1)*255;
+     incX();if(d==256)incY()}
+  }
+  if(d==257){oamA=0;va=va&~0x41f|ta&0x41f;if(vis)evalSpr();else scnt=0}
+  if(d>=257&&d<=320&&m.a){const r=d-257&7;if(r==0||r==2)m.a(0x2000);else if(r==4||r==6)m.a(sb[d-257>>3]<<12)}
+  if(sl==261&&d>=280&&d<=304)va=va&~0x7be0|ta&0x7be0;
+  if(sl==261&&d==339&&odd)dot++;
+ }
+ if(++dot>340){dot=0;if(++sl>261){sl=0;odd^=1}}}
+// ---------- APU ----------
+const swt=c=>{const d=c.per>>c.ss;return c.per+(c.sn?(c.i?-d:-d-1):d)};
+const pout=c=>!c.len||c.per<8||!DUTY[c.duty][c.dp]||swt(c)>0x7ff?0:c.cv?c.vol:c.dec;
+const env=c=>{if(c.es){c.es=0;c.dec=15;c.ed=c.vol}else if(!c.ed){c.ed=c.vol;if(c.dec)c.dec--;else if(c.halt)c.dec=15}else c.ed--};
+function clkQ(){env(PU[0]);env(PU[1]);env(NO);if(TR.lf)TR.lin=TR.lr;else if(TR.lin)TR.lin--;if(!TR.ctl)TR.lf=0}
+function clkH(){for(const c of PU){if(c.len&&!c.halt)c.len--;if(!c.sd&&c.se&&c.ss&&c.per>=8&&swt(c)<=0x7ff)c.per=swt(c);if(!c.sd||c.sr){c.sd=c.sp;c.sr=0}else c.sd--}
+ if(NO.len&&!NO.halt)NO.len--;if(TR.len&&!TR.ctl)TR.len--}
+function dfetch(){if(DM.buf<0&&DM.rem){stall+=4;DM.buf=prgR(DM.ca);DM.ca=DM.ca+1&0xffff|0x8000;if(--DM.rem==0){if(DM.loop){DM.ca=DM.addr;DM.rem=DM.len}else if(DM.irqE)dIrq=1}}}
+function apuW(a,x){
+ if(a<0x4008){const c=PU[a>>2&1];switch(a&3){
+  case 0:c.duty=x>>6;c.halt=x>>5&1;c.cv=x>>4&1;c.vol=x&15;break;
+  case 1:c.se=x>>7;c.sp=x>>4&7;c.sn=x>>3&1;c.ss=x&7;c.sr=1;break;
+  case 2:c.per=c.per&0x700|x;break;
+  case 3:c.per=c.per&255|(x&7)<<8;if(c.en)c.len=LEN[x>>3];c.dp=0;c.es=1}}
+ else if(a<0x400c){switch(a&3){case 0:TR.ctl=x>>7;TR.lr=x&127;break;case 2:TR.per=TR.per&0x700|x;break;case 3:TR.per=TR.per&255|(x&7)<<8;if(TR.en)TR.len=LEN[x>>3];TR.lf=1}}
+ else if(a<0x4010){switch(a&3){case 0:NO.halt=x>>5&1;NO.cv=x>>4&1;NO.vol=x&15;break;case 2:NO.mode=x>>7;NO.per=NP[x&15];break;case 3:if(NO.en)NO.len=LEN[x>>3];NO.es=1}}
+ else if(a<0x4014){switch(a&3){case 0:DM.irqE=x>>7;DM.loop=x>>6&1;DM.rate=DR[x&15];if(!DM.irqE)dIrq=0;break;case 1:DM.out=x&127;break;case 2:DM.addr=0xc000+x*64;break;case 3:DM.len=x*16+1}}
+ else if(a==0x4015){PU[0].en=x&1;PU[1].en=x>>1&1;TR.en=x>>2&1;NO.en=x>>3&1;if(!PU[0].en)PU[0].len=0;if(!PU[1].en)PU[1].len=0;if(!TR.en)TR.len=0;if(!NO.en)NO.len=0;
+  dIrq=0;DM.en=x>>4&1;if(!DM.en)DM.rem=0;else if(!DM.rem){DM.ca=DM.addr;DM.rem=DM.len;dfetch()}}
+ else if(a==0x4017){fm=x>>7;fi=x>>6&1;if(fi)fIrq=0;fd=cyc&1?4:3}}
+const apuR=()=>{const x=(PU[0].len>0)|(PU[1].len>0)<<1|(TR.len>0)<<2|(NO.len>0)<<3|(DM.rem>0)<<4|fIrq<<6|dIrq<<7;fIrq=0;return x};
+let ac=null,ring=new Float32Array(32768),rw=0,rr=0,aph=0,aacc=0,an=0,ahp=0,alx=0,ratio=40.6;
+function apuStep(){
+ fc++;
+ if(fd&&!--fd){fc=0;if(fm){clkQ();clkH()}}
+ else switch(fc){case 7457:clkQ();break;case 14913:clkQ();clkH();break;case 22371:clkQ();break;
+  case 29828:if(!fm&&!fi)fIrq=1;break;case 29829:if(!fm){clkQ();clkH();if(!fi)fIrq=1}break;
+  case 29830:if(!fm){if(!fi)fIrq=1;fc=0}break;case 37281:if(fm){clkQ();clkH()}break;case 37282:if(fm)fc=0}
+ if(cyc&1)for(const c of PU)if(c.cnt--<=0){c.cnt=c.per;c.dp=c.dp+1&7}
+ if(TR.cnt--<=0){TR.cnt=TR.per;if(TR.len&&TR.lin)TR.seq=TR.seq+1&31}
+ if(--NO.cnt<=0){NO.cnt=NO.per;const f=(NO.sr&1)^(NO.sr>>(NO.mode?6:1)&1);NO.sr=NO.sr>>1|f<<14}
+ if(--DM.cnt<=0){DM.cnt=DM.rate;if(!DM.sil){if(DM.sh&1){if(DM.out<126)DM.out+=2}else if(DM.out>1)DM.out-=2;DM.sh>>=1}
+  if(--DM.bits<=0){DM.bits=8;if(DM.buf<0)DM.sil=1;else{DM.sil=0;DM.sh=DM.buf;DM.buf=-1;dfetch()}}}
+ if(ac){const p=pout(PU[0])+pout(PU[1]),tr=TR.seq<16?15-TR.seq:TR.seq-16,no=NO.sr&1||!NO.len?0:NO.cv?NO.vol:NO.dec,tn=tr/8227+no/12241+DM.out/22638;
+  aacc+=(p?95.88/(8128/p+100):0)+(tn?159.79/(1/tn+100):0);an++;
+  if(++aph>=ratio){aph-=ratio;const x=aacc/an;aacc=an=0;ahp=x-alx+.996*ahp;alx=x;const n=rw+1&32767;if(n!=rr&&(rw-rr&32767)<4000){ring[rw]=ahp*1.5;rw=n}}}}
+// ---------- bus ----------
+function bus(a){
+ if(a<0x2000)return ob=ram[a&0x7ff];
+ if(a<0x4000)return ob=ppuR(a&7);
+ if(a<0x4020){if(a==0x4015)return apuR()|ob&0x20;if(a==0x4016||a==0x4017){const i=a&1;polled=1;if(st)sh[i]=btn[i];const r=sh[i]&1;sh[i]=sh[i]>>1|0x80;return ob=ob&0xe0|r}return ob}
+ if(a<0x6000)return m.lr?(ob=m.lr(a,ob)):ob;
+ if(a<0x8000)return ob=m.ram[a&0x1fff];
+ return ob=prgR(a)}
+function busW(a,x){ob=x;
+ if(a<0x2000)ram[a&0x7ff]=x;else if(a<0x4000)ppuW(a&7,x);
+ else if(a<0x4020){if(a==0x4014){pre(1);post(1);if(cyc&1){pre(1);post(1)}for(let i=0;i<256;i++)wr(0x2004,rd(x<<8|i))}
+  else if(a==0x4016){st=x&1;if(st){sh[0]=btn[0];sh[1]=btn[1]}}else apuW(a,x)}
+ else if(a<0x6000){m.lw&&m.lw(a,x)}else if(a<0x8000)m.ram[a&0x1fff]=x;else m.w(a,m.bc?x&prgR(a):x)}
+const pp=n=>{while(n--)dotStep()};
+function pre(r){nmiPend|=nmiNew;nmiNew=0;irqSeen=fIrq|dIrq|m.irq;cyc++;if(m.cyc)m.cyc();pp(r?1:2);apuStep()}
+const post=r=>pp(r?2:1);
+function rd(a){pre(1);const x=bus(a);post(1);return x}
+function wr(a,x){pre(0);busW(a,x);post(0)}
+// ---------- CPU ----------
+const zn=x=>{P=P&0x7d|x&0x80|(x?0:2);return x};
+const f8=()=>{const x=rd(PC);PC=PC+1&65535;return x};
+const push=x=>{wr(0x100|S,x);S=S-1&255},pull=()=>{S=S+1&255;return rd(0x100|S)};
+function adc(x){const r=A+x+(P&1);P=P&0x3c|(r>255?1:0)|(~(A^x)&(A^r)&0x80?0x40:0);A=r&255;zn(A)}
+function cmp(r,x){const d=r-x;P=P&0xfe|(d>=0?1:0);zn(d&255)}
+const asl=x=>{P=P&0xfe|x>>7;return zn(x<<1&255)},lsr=x=>{P=P&0xfe|x&1;return zn(x>>1)};
+const rol=x=>{const c=P&1;P=P&0xfe|x>>7;return zn((x<<1|c)&255)},ror=x=>{const c=P&1;P=P&0xfe|x&1;return zn(x>>1|c<<7)};
+function alu(a,x){switch(a){case 0:zn(A|=x);break;case 1:zn(A&=x);break;case 2:zn(A^=x);break;case 3:adc(x);break;case 5:zn(A=x);break;case 6:cmp(A,x);break;case 7:adc(x^255)}}
+function ix(a,i,wr_){const b=a+i&65535;if(wr_||(a^b)&0xff00)rd(a&0xff00|b&255);return b}
+function ea(mo,wr_){let a,z;switch(mo){
+ case 0:z=f8();rd(z);z=z+X&255;return rd(z)|rd(z+1&255)<<8;
+ case 1:return f8();
+ case 2:a=PC;PC=PC+1&65535;return a;
+ case 3:a=f8();return a|f8()<<8;
+ case 4:z=f8();a=rd(z)|rd(z+1&255)<<8;return ix(a,Y,wr_);
+ case 5:z=f8();rd(z);return z+X&255;
+ case 8:z=f8();rd(z);return z+Y&255;
+ case 6:a=f8()|f8()<<8;return ix(a,Y,wr_);
+ default:a=f8()|f8()<<8;return ix(a,X,wr_)}}
+function shw(base,i,reg){const b=base+i&65535;rd(base&0xff00|b&255);const x=reg&((base>>8)+1&255);wr((base^b)&0xff00?x<<8|b&255:b,x)}
+function br(c){const o=f8();if(c){rd(PC);const n=PC+(o<<24>>24)&65535;if((n^PC)&0xff00)rd(PC&0xff00|n&255);PC=n}}
+function intr(brk){if(brk)f8();else{rd(PC);rd(PC)}push(PC>>8);push(PC&255);push(P|(brk?0x30:0x20));P|=4;
+ const v=nmiPend?(nmiPend=0,0xfffa):0xfffe;PC=rd(v)|rd(v+1)<<8;iPre=4}
+function step(){
+ while(stall>0){pre(1);post(1);stall--}
+ if(nmiPend||irqSeen&&!iPre){intr(0);return}iPre=P&4;
+ const op=f8(),cc=op&3,b=op>>2&7,a=op>>5;let ad,u,mo;
+ if(cc==1){if(a==4){if(b==2)ea(2,0);else wr(ea(b,1),A)}else alu(a,rd(ea(b,0)))}
+ else if(cc==3){
+  if(b==2){u=rd(ea(2,0));switch(a){
+   case 0:case 1:A&=u;zn(A);P=P&0xfe|A>>7;break;
+   case 2:A&=u;P=P&0xfe|A&1;A=zn(A>>1);break;
+   case 3:A&=u;A=zn(A>>1|(P&1)<<7);P=P&0xbe|A>>6&1|((A>>6^A>>5)&1)<<6;break;
+   case 4:A=zn((A|0xee)&X&u);break;
+   case 5:A=X=zn((A|0xee)&u);break;
+   case 6:{const d=(A&X)-u;P=P&0xfe|(d>=0?1:0);X=zn(d&255);break}
+   case 7:adc(u^255)}}
+  else if(op==0x9b||op==0x9f||op==0x93){let base;if(op==0x93){const z=f8();base=rd(z)|rd(z+1&255)<<8}else base=f8()|f8()<<8;if(op==0x9b)S=A&X;shw(base,Y,A&X)}
+  else if(op==0xbb){u=rd(ea(6,0))&S;A=X=S=zn(u)}
+  else{mo=b;if((a==4||a==5)&&b==5)mo=8;else if((a==4||a==5)&&b==7)mo=6;
+   if(a==4)wr(ea(mo,1),A&X);else if(a==5)A=X=zn(rd(ea(mo,0)));
+   else{ad=ea(mo,1);u=rd(ad);wr(ad,u);switch(a){
+    case 0:u=asl(u);zn(A|=u);break;case 1:u=rol(u);zn(A&=u);break;case 2:u=lsr(u);zn(A^=u);break;case 3:u=ror(u);adc(u);break;
+    case 6:u=zn(u-1&255);cmp(A,u);break;case 7:u=zn(u+1&255);adc(u^255)}wr(ad,u)}}}
+ else if(cc==2){
+  if(b==2){switch(a){case 0:A=asl(A);break;case 1:A=rol(A);break;case 2:A=lsr(A);break;case 3:A=ror(A);break;case 4:A=zn(X);break;case 5:X=zn(A);break;case 6:X=zn(X-1&255)}rd(PC)}
+  else if(b==6){rd(PC);if(a==4)S=X;else if(a==5)X=zn(S)}
+  else if(b==4)rd(PC);
+  else if(b==0){u=rd(ea(2,0));if(a==5)X=zn(u)}
+  else if(op==0x9e)shw(f8()|f8()<<8,Y,X);
+  else{mo=b;if((a==4||a==5)&&b==5)mo=8;else if((a==4||a==5)&&b==7)mo=6;
+   if(a==4)wr(ea(mo,1),X);else if(a==5)X=zn(rd(ea(mo,0)));
+   else{ad=ea(mo,1);u=rd(ad);wr(ad,u);switch(a){case 0:u=asl(u);break;case 1:u=rol(u);break;case 2:u=lsr(u);break;case 3:u=ror(u);break;case 6:u=zn(u-1&255);break;case 7:u=zn(u+1&255)}wr(ad,u)}}}
+ else switch(b){
+  case 0:switch(a){
+   case 0:intr(1);break;
+   case 1:{const lo=f8();rd(0x100|S);push(PC>>8);push(PC&255);PC=lo|f8()<<8;break}
+   case 2:rd(PC);rd(0x100|S);P=pull()&0xcf|0x20;PC=pull();PC|=pull()<<8;iPre=P&4;break;
+   case 3:rd(PC);rd(0x100|S);PC=pull();PC|=pull()<<8;rd(PC);PC=PC+1&65535;break;
+   case 5:Y=zn(rd(ea(2,0)));break;case 6:cmp(Y,rd(ea(2,0)));break;case 7:cmp(X,rd(ea(2,0)));break;default:ea(2,0)}break;
+  case 2:rd(PC);switch(a){case 0:push(P|0x30);break;case 1:rd(0x100|S);P=pull()&0xcf|0x20;break;case 2:push(A);break;case 3:rd(0x100|S);A=zn(pull());break;
+   case 4:Y=zn(Y-1&255);break;case 5:Y=zn(A);break;case 6:Y=zn(Y+1&255);break;case 7:X=zn(X+1&255)}break;
+  case 4:br(!!(P&[0x80,0x40,1,2][a>>1])==!!(a&1));break;
+  case 6:rd(PC);switch(a){case 0:P&=~1;break;case 1:P|=1;break;case 2:P&=~4;break;case 3:P|=4;break;case 4:A=zn(Y);break;case 5:P&=~0x40;break;case 6:P&=~8;break;case 7:P|=8}break;
+  default:
+   if(op==0x9c){shw(f8()|f8()<<8,X,Y);break}
+   if(b==3&&a==2){PC=ea(3,0);break}
+   if(b==3&&a==3){const p=ea(3,0),lo=rd(p),hi=rd(p&0xff00|p+1&255);PC=lo|hi<<8;break}
+   if(a==4)wr(ea(b,1),Y);
+   else{u=rd(ea(b,0));switch(a){case 1:P=P&0x3d|u&0xc0|(A&u?0:2);break;case 5:Y=zn(u);break;case 6:cmp(Y,u);break;case 7:cmp(X,u)}}}}
+function reset(power){
+ if(power){A=X=Y=0;ram.fill(0);vram.fill(0);oam.fill(0);pal.fill(0);ctrl=mask=status=0;P=0x24;S=0xfd}else{S=S-3&255;P|=4}
+ apuW(0x4015,0);fc=fd=fIrq=dIrq=0;nmiPend=nmiNew=nmiOut=0;iPre=4;ta=va=w=odd=0;sl=0;dot=0;cyc=0;stall=0;scnt=0;ctrl=mask=0;bgLo=bgHi=atLo=atHi=0;
+ for(let i=0;i<5;i++){pre(1);post(1)}PC=rd(0xfffc)|rd(0xfffd)<<8}
+// ---------- host: consoles, saving, settings, input ----------
+const BT=['A','B','X','Y','L','R','Select','Start','Up','Down','Left','Right'];
+const CORES={};let core=null,rid='',run=0,paused=0,slot=0,slots=[],acc=0,last=0,lastH='',gv=.8,lis=null,kb=[0,0],pad=[0,0],prevSys={};
+const msg=t=>$('#st').textContent=t;
+const fnv=d=>{let h=2166136261;for(let i=0;i<d.length;i++){h^=d[i];h=Math.imul(h,16777619)}return(h>>>0).toString(16)};
+// persistent storage (IndexedDB, memory fallback)
+const mem={};
+const idb=new Promise(r=>{try{const q=indexedDB.open('retro',1);q.onupgradeneeded=()=>q.result.createObjectStore('k');q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch(e){r(null)}});
+const kv={async get(k){const d=await idb;if(!d)return mem[k];return new Promise(r=>{const q=d.transaction('k').objectStore('k').get(k);q.onsuccess=()=>r(q.result);q.onerror=()=>r()})},
+ async set(k,v){const d=await idb;if(!d){mem[k]=v;return}return new Promise(r=>{const t=d.transaction('k','readwrite');t.objectStore('k').put(v,k);t.oncomplete=r;t.onerror=r})}};
+// settings
+const DS={prot:1,vol:80,mute:0,smooth:0,dz:40,ovIcon:1,ovFrame:0,ovLag:0,ovIn:0,ovs:0};let set={...DS};
+try{Object.assign(set,JSON.parse(localStorage.retroSet))}catch(e){}
+const saveSet=()=>{try{localStorage.retroSet=JSON.stringify(set)}catch(e){}};
+// overscan: 0 = show everything, 1 = crop top/bottom 8px, 2 = crop 8px on every side
+function cropRect(){const m=set.ovs|0;return m==1?[0,8,256,224]:m==2?[8,8,240,224]:[0,0,256,240]}
+function blit(){const[cx,cy,w,h]=cropRect();ctx.putImageData(core.img,-cx,-cy,cx,cy,w,h)}
+function applyCrop(){const[,,w,h]=cropRect();cv.width=w;cv.height=h;cv.style.aspectRatio=w+'/'+h;if(run&&core)blit()}
+function applySet(){gv=set.mute?0:set.vol/100;cv.style.imageRendering=set.smooth?'auto':'pixelated'}applySet();applyCrop();
+// ----- console cores: {id,name,w,h,fps,btns,detect(d,name),load(d)->err|null,reset(hard),frame(),input(p,mask),save(),restore(s),getSave(),setSave(u8),img} -----
+CORES.nes={id:'nes',name:'NES',w:256,h:240,fps:60.0988,btns:['A','B','Select','Start','Up','Down','Left','Right'],img,
+ detect:d=>d[0]==0x4e&&d[1]==0x45&&d[2]==0x53&&d[3]==0x1a,
+ load(d){const f6=d[6],id=f6>>4|d[7]&0xf0,pl=d[4]*16384,cl_=d[5]*8192,o=16+(f6&4?512:0),oc=cart,om=m;
+  cart={id,prg:d.slice(o,o+pl),chr:d.slice(o+pl,o+pl+cl_),chrRam:!cl_,mir:f6&8?4:f6&1,bat:!!(f6&2)};m=mkMapper();
+  if(!m){cart=oc;m=om;return 'Unsupported NES mapper '+id+' (supported: 0,1,2,3,4,5,7,9,10,11,21-26,34,66,69,71,79,206).'}return null},
+ reset:h=>reset(h?1:0),frame(){polled=0;frameDone=0;while(!frameDone)step()},polled:()=>polled,
+ input:(p,mk)=>{btn[p]=mk&3|mk>>4&0xfc},
+ save:()=>({v:eval('['+SV+']').map(cl),m:cl(m)}),restore(s){const q=s.v.map(cl);eval('['+SV+']=q');Object.assign(m,cl(s.m))},
+ getSave:()=>cart&&cart.bat?m.ram:null,setSave:u=>m.ram.set(u.subarray(0,8192))};
+// ----- saving -----
+async function flushSave(){if(!core||!rid||tas.taint)return;const s=core.getSave();if(!s)return;const h=fnv(s);if(h!=lastH){lastH=h;await kv.set('sram:'+rid,s.slice())}}
+setInterval(flushSave,2000);addEventListener('pagehide',flushSave);document.addEventListener('visibilitychange',()=>document.hidden&&flushSave());
+function exportSave(){const s=core&&core.getSave();if(!s){msg('This game has no battery save to export.');return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s]));a.download=rid.replace(':','-')+'.sav';a.click()}
+async function saveS(){if(!run)return;const s=core.save();if(tas.mode)s.tf=tas.f;slots[slot]=s;await kv.set('ss:'+rid+':'+slot,s);msg('Saved state to slot '+(slot+1))}
+async function loadS(){if(!run)return;const s=slots[slot]||await kv.get('ss:'+rid+':'+slot);if(!s){msg('Slot '+(slot+1)+' is empty');return}slots[slot]=s;core.restore(s);histReset();if(tas.mode&&s.tf!=null){tas.f=s.tf;if(tas.mode=='rec'){tas.c.length=tas.f;tas.m.length=2*tas.f;tas.rr++}}msg('Loaded state from slot '+(slot+1))}
+// ----- audio -----
+function initAudio(){if(!ac){try{ac=new AudioContext({sampleRate:44100,latencyHint:'interactive'});ratio=1789773/ac.sampleRate;const sp=ac.createScriptProcessor(1024,0,1);
+ sp.onaudioprocess=e=>{const o=e.outputBuffer.getChannelData(0);for(let i=0;i<o.length;i++){if(rr!=rw){o[i]=ring[rr]*gv;rr=rr+1&32767}else o[i]=0}};sp.connect(ac.destination)}catch(e){ac=null}}
+ if(ac&&ac.state=='suspended')ac.resume()}
+// ----- ROM loading -----
+async function loadRom(file){
+ const d=new Uint8Array(await file.arrayBuffer());
+ const c=Object.values(CORES).find(c=>c.detect(d,file.name));
+ if(!c){msg('Not a valid NES (.nes) file.');return}
+ await flushSave();const err=c.load(d,file.name);if(err){msg(err);return}
+ core=c;applyCrop();rid=c.id+':'+fnv(d);slots=[];rr=rw=0;lastH='';initAudio();
+ run=0;tas.mode='';tas.taint=0;tas.rid=rid;romName=file.name;hleave();histReset();lagN=0;
+ const sv=await kv.get('sram:'+rid);c.reset(1);power=c.save();if(sv&&c.getSave())c.setSave(sv);
+ const tt=await kv.get('tas:'+rid);tas.m=tt?tt.m:[];tas.c=tt?tt.c:[];tas.rr=tt?tt.rr:0;tas.f=0;tas.lag=0;tas.start=tt&&tt.start||'power';tas.state=tt&&tt.state||null;tas.author=tt&&tt.author||'';tas.desc=tt&&tt.desc||'';vf=0;sel=-1;
+ run=1;paused=0;acc=0;$('#bp').textContent='Pause';msg('Running ['+c.name+']: '+file.name);if($('#sm').open)renderSet()}
+// ----- TAS / movies (Mesen-style): record dialog, play, history viewer, overlays, lag counter, speed; plus piano-roll editor and FM2 -----
+let power=null,romName='game.nes',vf=0,sel=-1,paint=null,spd=1,lagN=0,gF=0,tab='mv';
+const tas={mode:'',f:0,m:[],c:[],rr:0,pend:0,taint:0,rid:'',start:'power',state:null,author:'',desc:'',lag:0};
+const hist={on:1,max:5,base:0,f:0,snaps:[],inp:[],cmd:[],pend:0,view:0,pos:0,sync:0,play:0,acc:0,ms:-1,me:-1,now:null,nowF:0,wasP:0};
+const lastIn=[0,0],gz=[],gzL=[];
+const tp=$('#tp'),roll=$('#pr'),NB=['A','B','Select','Start','Up','Down','Left','Right'],CB=[0,1,6,7,8,9,10,11],FO=[11,10,9,8,7,6,1,0],RW=560,W0=62,CWc=30,RH=22,HT=32;
+const fmtT=f=>{const q=f/60.0988;return Math.floor(q/60)+':'+(q%60).toFixed(2).padStart(5,'0')};
+const dl=(n,t)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/plain'}));a.download=n;a.click()};
+const b64=u=>{let q='';for(let i=0;i<u.length;i+=8192)q+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(q)},unb64=q=>Uint8Array.from(atob(q),c=>c.charCodeAt(0));
+const TA={Uint8Array,Int8Array,Uint16Array,Int16Array,Uint32Array,Int32Array};
+function ser(o){if(ArrayBuffer.isView(o))return{$t:o.constructor.name,d:b64(new Uint8Array(o.buffer,o.byteOffset,o.byteLength))};if(Array.isArray(o))return o.map(ser);if(o&&typeof o=='object'){const r={};for(const k in o)r[k]=ser(o[k]);return r}return o}
+function des(o){if(Array.isArray(o))return o.map(des);if(o&&typeof o=='object'){if(o.$t)return new TA[o.$t](unb64(o.d).buffer);const r={};for(const k in o)r[k]=des(o[k]);return r}return o}
+const saveTas=()=>{if(tas.rid)kv.set('tas:'+tas.rid,{m:tas.m.slice(),c:tas.c.slice(),rr:tas.rr,start:tas.start,state:tas.state,author:tas.author,desc:tas.desc})};
+function tasMode(md){const was=tas.mode;tas.mode=md;if(was&&!md)saveTas()}
+function saveMeta(){tas.author=$('#mauth').value;tas.desc=$('#mdesc').value}
+function tasStart(md){if(!run||!power){msg('Load a ROM first.');return}
+ if(md=='play'&&!tas.c.length){msg('No movie loaded or recorded.');return}
+ hleave();
+ if(md=='rec'){gz.length=0;gzL.length=0;tas.start=$('#mstart').value;tas.m=[];tas.c=[];tas.rr=0;saveMeta();if(tas.start=='state')tas.state=core.save();else{tas.state=null;core.restore(power)}}
+ else core.restore(tas.start=='state'&&tas.state?tas.state:power);
+ histReset();tas.rid=rid;tas.taint=1;tas.f=0;tas.pend=0;tas.lag=0;tas.mode=md;paused=0;acc=0;follow();ensureVisible(0,true);$('#bp').textContent='Pause';
+ msg(md=='rec'?'Recording movie ('+(tas.start=='state'?'from current state':'from power-on')+')':'Playing movie')}
+function gzInv(e){const n=Math.floor(Math.max(0,e)/60)+1;if(gz.length>n){gz.length=n;gzL.length=n}}
+function tasSeek(f){if(!run||!power)return;if(!tas.c.length){msg('No movie loaded or recorded.');return}
+ f=Math.max(0,Math.min(tas.c.length,Math.floor(+f)||0));hleave();
+ if(!gz[0]){gz[0]=tas.start=='state'&&tas.state?tas.state:power;gzL[0]=0}
+ let k=Math.min(Math.floor(f/60),gz.length-1);while(k>0&&!gz[k])k--;
+ core.restore(gz[k]);let p=k*60,lg=gzL[k]||0;
+ while(p<f){if(p>0&&p%60==0&&!gz[p/60]){gz[p/60]=core.save();gzL[p/60]=lg}
+  const c=tas.c[p];if(c&2)core.restore(power);else if(c&1)core.reset(0);core.input(0,tas.m[2*p]);core.input(1,tas.m[2*p+1]);core.frame();if(core.polled&&!core.polled())lg++;p++}
+ if(f>0&&f%60==0&&!gz[f/60]){gz[f/60]=core.save();gzL[f/60]=lg}
+ histReset();hist.base=f;hist.f=f;gF=f;tas.f=f;tas.lag=lg;tas.rid=rid;tas.taint=1;tas.pend=0;tas.mode='play';
+ if(!paused)pause();rr=rw=0;follow();ensureVisible(f);sel=f;blit();drawOverlay();msg('Jumped to frame '+f+' - press Resume to play on, or Rec from here')}
+function tasCell(f,r,v){gzInv(f);while(tas.c.length<=f){tas.c.push(0);tas.m.push(0,0)}const i=2*f+(r>>3),b=1<<CB[r&7];tas.m[i]=v?tas.m[i]|b:tas.m[i]&~b}
+// ---- one emulated frame (shared by live play, frame advance) ----
+function stepLive(){histPre();applyInput();histIn();core.frame();if(core.polled&&!core.polled()){lagN++;if(tas.mode)tas.lag++}}
+function advance(){if(!run||hist.view)return;if(!paused)pause();stepLive();blit();drawOverlay()}
+function toggleTas(){tp.hidden=!tp.hidden;$('#main').classList.toggle('tas',!tp.hidden);if(tp.hidden)hleave();else if(tab=='hi')henter()}
+// ---- history viewer ----
+function histReset(){hist.base=0;hist.f=0;hist.snaps=[];hist.inp=[];hist.cmd=[];hist.pend=0;hist.ms=hist.me=-1;gF=0}
+function histPre(){if(!hist.on||hist.view)return;if((hist.f-hist.base)%60==0){hist.snaps.push(core.save());if(hist.snaps.length>Math.max(1,hist.max*60)){hist.snaps.shift();hist.inp.splice(0,120);hist.cmd.splice(0,60);hist.base+=60}}}
+function histIn(){if(!hist.on||hist.view)return;hist.inp.push(lastIn[0],lastIn[1]);hist.cmd.push(hist.pend?1:0);hist.pend=0;hist.f++;gF++}
+function histSeek(f){if(!hist.snaps.length)return;f=Math.max(hist.base,Math.min(hist.f,f));let p;
+ if(hist.sync&&f>=hist.pos&&f-hist.pos<=60)p=hist.pos;else{const k=Math.min(hist.snaps.length-1,Math.floor((f-hist.base)/60));core.restore(hist.snaps[k]);p=hist.base+k*60}
+ while(p<f){const i=p-hist.base;if(hist.cmd[i])core.reset(0);core.input(0,hist.inp[2*i]);core.input(1,hist.inp[2*i+1]);core.frame();p++}
+ hist.pos=f;hist.sync=1;rr=rw=0;blit();drawOverlay()}
+function henter(){if(!run||hist.view)return;hist.wasP=paused;if(!paused)pause();hist.now=core.save();hist.nowF=hist.f;hist.pos=hist.f;hist.sync=1;hist.play=0;hist.view=1;$('#hp').textContent='▶ Play'}
+function hleave(){if(!hist.view)return;hist.view=0;hist.play=0;if(hist.now&&hist.pos!=hist.nowF){core.restore(hist.now);blit();drawOverlay()}hist.now=null;if(!hist.wasP&&paused)pause()}
+function hTick(dt){if(!hist.view)return;const ft=1000/core.fps;
+ if(hist.play){hist.acc+=dt;while(hist.acc>=ft&&hist.pos<hist.f){hist.acc-=ft;const i=hist.pos-hist.base;if(hist.cmd[i])core.reset(0);core.input(0,hist.inp[2*i]);core.input(1,hist.inp[2*i+1]);core.frame();hist.pos++;blit();drawOverlay()}
+  if(hist.pos>=hist.f){hist.play=0;$('#hp').textContent='▶ Play'}}
+ const sl=$('#hsl');sl.max=hist.f-hist.base;if(document.activeElement!==sl)sl.value=hist.pos-hist.base;
+ $('#htime').textContent='frame '+hist.pos+' / '+hist.f+'   time '+fmtT(hist.pos)+' / '+fmtT(hist.f)+'   range '+(hist.ms<0?'start':hist.ms)+' → '+(hist.me<0?'end':hist.me)}
+function hResume(){if(!hist.view)return;const q=hist.pos;hist.snaps.length=Math.ceil((q-hist.base)/60);hist.inp.length=2*(q-hist.base);hist.cmd.length=q-hist.base;hist.f=q;hist.now=null;hist.view=0;hist.play=0;hist.wasP=0;if(paused)pause();if(tas.mode){tas.mode='';msg('History: resumed at frame '+q+' (movie stopped)')}else msg('Resumed gameplay at frame '+q);setTab('mv')}
+function hExport(){if(!hist.view)return;saveMeta();const st=hist.ms>=hist.base?hist.ms:hist.base,en=hist.me>st?hist.me:hist.f,keep=hist.pos;histSeek(st);const state=st==0&&hist.base==0?null:core.save();
+ const m=hist.inp.slice(2*(st-hist.base),2*(en-hist.base)),c=hist.cmd.slice(st-hist.base,en-hist.base);histSeek(keep);
+ dl(romName.replace(/\.nes$/i,'')+'.nesm',JSON.stringify(movieObj(m,c,state,0)));msg('Exported frames '+st+' to '+en)}
+// ---- overlay (Mesen-style play/record icon, frame + lag counter, input display) ----
+function drawOverlay(){if(!run)return;ctx.save();
+ if(set.ovIcon!==0&&tas.mode){ctx.fillStyle=tas.mode=='rec'?'#f33':'#3f3';ctx.beginPath();if(tas.mode=='rec')ctx.arc(10,10,5,0,7);else{ctx.moveTo(5,5);ctx.lineTo(16,10);ctx.lineTo(5,15)}ctx.fill()}
+ ctx.font='bold 9px monospace';ctx.textAlign='right';ctx.lineWidth=2.5;ctx.strokeStyle='#000';ctx.fillStyle='#fff';let y=11;
+ const put=t=>{ctx.strokeText(t,cv.width-4,y);ctx.fillText(t,cv.width-4,y);y+=11};
+ const fr=hist.view?hist.pos:tas.mode?tas.f:gF;
+ if(set.ovFrame)put('F '+fr+'  '+fmtT(fr));if(set.ovLag)put('Lag '+(tas.mode?tas.lag:lagN));
+ if(set.ovIn){const L=['A','B','S','T','U','D','L','R'];for(let p=0;p<2;p++){const m=hist.view&&hist.pos<hist.f?hist.inp[2*(hist.pos-hist.base)+p]||0:lastIn[p];for(let i=0;i<8;i++){ctx.fillStyle=m>>CB[i]&1?'#3f3':'#000a';ctx.fillRect(4+i*10,cv.height-26+p*12,9,10);ctx.fillStyle=m>>CB[i]&1?'#000':'#888';ctx.font='7px monospace';ctx.textAlign='center';ctx.fillText(L[i],8.5+i*10,cv.height-18+p*12)}}}
+ ctx.restore()}
+// ---- native movie file (.nesm): metadata + optional embedded start state + inputs ----
+function movieObj(m,c,state,rrc){return{fmt:'nes-movie',ver:1,rom:rid,file:romName,author:tas.author,desc:tas.desc,rerecords:rrc===undefined?tas.rr:rrc,start:state?'state':'power',state:state?ser(state):null,frames:c.length,inputs:b64(new Uint8Array(new Uint16Array(m).buffer)),cmds:b64(Uint8Array.from(c)),made:new Date().toISOString()}}
+function exportMovie(){if(!tas.c.length){msg('Nothing to export - record a movie first.');return}saveMeta();dl(romName.replace(/\.nes$/i,'')+'.nesm',JSON.stringify(movieObj(tas.m,tas.c,tas.start=='state'?tas.state:null)))}
+function importMovie(t){let o;try{o=JSON.parse(t)}catch(e){msg('Not a valid movie file.');return}if(o.fmt!='nes-movie'){msg('Not a NES movie file.');return}
+ tasMode('');tas.m=Array.from(new Uint16Array(unb64(o.inputs).buffer));tas.c=Array.from(unb64(o.cmds));tas.rr=o.rerecords||0;tas.start=o.start;tas.state=o.state?des(o.state):null;tas.author=o.author||'';tas.desc=o.desc||'';tas.f=0;tas.rid=rid;gz.length=0;gzL.length=0;
+ $('#mauth').value=tas.author;$('#mdesc').value=tas.desc;$('#mstart').value=tas.start;saveTas();ensureVisible(0,true);msg('Imported '+tas.c.length+' frames'+(o.rom&&o.rom!=rid?' (recorded for a different ROM!)':''))}
+function tsUpdate(){const st=(tas.mode=='rec'?'● RECORDING':tas.mode=='play'?'▶ PLAYING':hist.view?'history viewer':'idle')+' · frame '+(tas.mode?tas.f:gF)+' / '+tas.c.length+' · rerecords '+tas.rr+' · lag '+(tas.mode?tas.lag:lagN);const e=$('#ts');if(e.textContent!=st)e.textContent=st;
+ if(tab=='mv'){const n=tas.c.length,t='Start: '+(tas.start=='state'?'embedded state':'power-on')+'\nLength: '+n+' frames ('+fmtT(n)+')\nRe-records: '+tas.rr+'\nAuthor: '+(tas.author||'-')+'\nNotes: '+(tas.desc||'-');const i=$('#minfo');if(i.textContent!=t)i.textContent=t}}
+function exportFm2(){const L=['version 3','emuVersion 22020','rerecordCount '+tas.rr,'palFlag 0','romFilename '+romName,'guid 00000000-0000-0000-0000-000000000000','fourscore 0','microphone 0','port0 1','port1 1','port2 0','FDS 0','NewPPU 0','comment author NES Emulator','comment rom '+rid];
+ for(let f=0;f<tas.c.length;f++){const q=p=>FO.map((b,i)=>tas.m[2*f+p]>>b&1?'RLDUTSBA'[i]:'.').join('');L.push('|'+tas.c[f]+'|'+q(0)+'|'+q(1)+'||')}
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([L.join('\n')+'\n'],{type:'text/plain'}));a.download=romName.replace(/\.nes$/i,'')+'.fm2';a.click()}
+function importFm2(t){const m=[],c=[];let rr=0,warn='';
+ for(const l of t.split(/\r?\n/)){if(l[0]=='|'){const q=l.split('|'),mk=[0,0];[q[2],q[3]].forEach((x,p)=>{for(let i=0;i<8&&x;i++)if(x[i]&&x[i]!='.'&&x[i]!=' ')mk[p]|=1<<FO[i]});c.push(parseInt(q[1])||0);m.push(mk[0],mk[1])}
+  else if(l.startsWith('rerecordCount '))rr=+l.slice(14)||0;else if(l.startsWith('comment rom ')&&l.slice(12).trim()!=rid)warn=' (recorded for a different ROM)'}
+ if(!c.length){msg('No input frames found in that file.');return}
+ tasMode('');tas.m=m;tas.c=c;tas.rr=rr;tas.f=0;tas.rid=rid;tas.start='power';tas.state=null;gz.length=0;gzL.length=0;saveTas();ensureVisible(0,true);msg('Imported '+c.length+' frames'+warn)}
+function tasExtend(n){const o=tas.c.length;if(n<=o)return 0;if(!o){tas.start='power';tas.state=null;tas.rid=rid;gz.length=0;gzL.length=0}while(tas.c.length<n){tas.c.push(0);tas.m.push(0,0)}saveTas();return n-o}
+function jumpTo(f){if(f<0||f>200000||f==lastJ)return;lastJ=f;const add=f>=tas.c.length?tasExtend(f+1):0;tasSeek(f);if(add)msg('Added '+add+' blank frame'+(add>1?'s':'')+' - jumped to frame '+f)}
+const wrap=$('#rollwrap'),spc=$('#rollsp');
+let followOn=true,lastProg=0,paintMode=false,tap=null,scrub=false,lastJ=-1;
+const kS=()=>(wrap.clientWidth||RW)/RW;                       // css px per canvas px
+const topPx=()=>(wrap.scrollTop||0)/kS();                     // scroll offset in canvas px
+function follow(){followOn=true;const c=$('#edfollow');if(c)c.checked=true}
+function progScroll(y){lastProg=Date.now();wrap.scrollTop=Math.max(0,y)}
+function ensureVisible(f,force){const k=kS(),H=(wrap.clientHeight||360)/k,V=Math.floor((H-HT)/RH),top=topPx()/RH;if(force||f<top+1||f>top+V-3)progScroll(Math.max(0,f-3)*RH*k)}
+// vertical piano roll: frames run top to bottom, one column per button (P1 left, P2 right)
+function drawRoll(){const k=kS(),cw=wrap.clientWidth,ch=wrap.clientHeight;if(!cw)return;const H=Math.round(ch/k);if(roll.width!=RW)roll.width=RW;if(roll.height!=H)roll.height=H;
+ const n=tas.c.length,sh=Math.round(((Math.max(n,tas.f)+60)*RH+HT)*k);if(spc.style.height!=sh+'px')spc.style.height=sh+'px';
+ if(followOn&&tas.mode&&!paused)ensureVisible(tas.f);
+ const g=roll.getContext('2d'),vt=topPx(),f0=Math.floor(vt/RH),off=vt-f0*RH,V=Math.ceil((H-HT)/RH)+1,cur=tas.mode?tas.f:-1;
+ g.fillStyle='#161616';g.fillRect(0,0,RW,H);g.font='bold 11px system-ui';
+ for(let i=0;i<V;i++){const f=f0+i,y=HT+i*RH-off;
+  g.fillStyle=f==cur?'#25427a':f==sel?'#3a4468':f>=n?'#141414':f%2?'#1b1b1b':'#202020';g.fillRect(0,y,RW,RH-1);
+  if(f%5==0){g.fillStyle='#3a3a3a';g.fillRect(W0,y-1,RW-W0,1)}
+  if(f<n)for(let c=0;c<16;c++)if(tas.m[2*f+(c>>3)]>>CB[c&7]&1){g.fillStyle=c>>3?'#4aa3ff':'#ff7a45';g.fillRect(W0+c*CWc+2,y+2,CWc-4,RH-5)}
+  g.fillStyle=f==cur?'#fff':f>=n?'#556':f%10?'#aab':'#fff';g.fillText(f,6,y+15)}
+ g.fillStyle='#2b2b2b';for(let c=0;c<=16;c++)g.fillRect(W0+c*CWc,HT,1,H);g.fillStyle='#667';g.fillRect(W0+8*CWc-1,HT,2,H);g.fillRect(W0-1,HT,2,H);
+ g.fillStyle='#232a3a';g.fillRect(0,0,RW,HT);g.font='bold 10px system-ui';g.fillStyle='#ff9a6a';g.fillText('P1',W0+4,11);g.fillStyle='#7bbcff';g.fillText('P2',W0+8*CWc+4,11);
+ const L=['A','B','Sel','Sta','↑','↓','←','→'];g.font='10px system-ui';
+ for(let c=0;c<16;c++){g.fillStyle='#dde';g.fillRect(W0+c*CWc+1,14,CWc-2,HT-16);g.fillStyle='#111';g.fillText(L[c&7],W0+c*CWc+4,27)}
+ g.fillStyle='#aab';g.fillText('Frame',6,27);
+ $('#ts').textContent=(tas.mode=='rec'?'● REC':tas.mode=='play'?'▶ PLAY':'idle')+' · frame '+tas.f+' / '+n+' · rerecords '+tas.rr}
+const hit=e=>{const b=roll.getBoundingClientRect(),x=(e.clientX-b.left)*roll.width/b.width,y=(e.clientY-b.top)*roll.height/b.height;return{f:Math.floor((y-HT+topPx())/RH),r:Math.floor((x-W0)/CWc),x,y}};
+function toggleAt(h){if(h.r<0||h.r>15||h.f<0)return false;const cur=h.f<tas.c.length&&(tas.m[2*h.f+(h.r>>3)]>>CB[h.r&7]&1);paint=!cur;tasCell(h.f,h.r,paint);return true}
+roll.onpointerdown=e=>{const h=hit(e);if(h.y<HT)return;
+ if(e.pointerType=='touch'&&!paintMode){tap={f:h.f,r:h.r,x:e.clientX,y:e.clientY,num:h.x<W0};return}     // touch: tap decides on release, drag scrolls
+ if(h.x<W0){if(!run){msg('Load a ROM first.');return}scrub=true;lastJ=-1;jumpTo(h.f);roll.setPointerCapture(e.pointerId);return}
+ if(toggleAt(h))roll.setPointerCapture(e.pointerId)};
+roll.onpointermove=e=>{if(scrub){jumpTo(hit(e).f);return}if(paint===null||tap)return;const h=hit(e);if(h.f>=0&&h.r>=0&&h.r<16)tasCell(h.f,h.r,paint)};
+roll.onpointerup=e=>{if(tap){if(Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<10){if(tap.num){if(run){lastJ=-1;jumpTo(tap.f)}else msg('Load a ROM first.')}else{toggleAt(tap);saveTas()}}tap=null;paint=null;return}
+ scrub=false;if(paint!==null){paint=null;saveTas()}};
+roll.onpointercancel=()=>{tap=null;scrub=false;paint=null};
+wrap.onscroll=()=>{if(Date.now()-lastProg>150&&followOn){followOn=false;const c=$('#edfollow');if(c)c.checked=false}};
+$('#edfollow').onchange=e=>{followOn=e.target.checked;if(followOn)ensureVisible(tas.f,true)};
+$('#edpaint').onclick=()=>{paintMode=!paintMode;roll.style.touchAction=paintMode?'none':'pan-y';$('#edpaint').textContent='✎ Paint: '+(paintMode?'on':'off')};
+// ---- editor transport: play / pause / frame step ----
+function edPlay(){if(!run)return;if(tas.mode){pause();return}if(!tas.c.length){msg('Record a movie first (Movie tab) or import one.');return}tasStart('play')}
+function edStep(){if(!run)return;if(!tas.mode&&tas.c.length)tasSeek(0);advance()}
+function edBack(){if(!tas.c.length){msg('No movie loaded.');return}tasSeek((tas.mode?tas.f:0)-1)}
+function edUpdate(){const a=tas.mode&&!paused?'❚❚ Pause':'▶ Play',e=$('#edp');if(e.textContent!=a)e.textContent=a;const t='frame '+(tas.mode?tas.f:0)+' / '+tas.c.length,q=$('#edpos');if(q.textContent!=t)q.textContent=t}
+$('#edb0').onclick=()=>{if(tas.c.length)tasSeek(0)};$('#edb1').onclick=edBack;$('#edp').onclick=edPlay;$('#edf').onclick=edStep;
+
+function setTab(t){if(tab=='hi'&&t!='hi')hleave();tab=t;document.querySelectorAll('#tp .tab').forEach(e=>e.hidden=e.id!='t_'+t);document.querySelectorAll('#tp .tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t==t));if(t=='hi')henter()}
+document.querySelectorAll('#tp .tabs button').forEach(b=>b.onclick=()=>setTab(b.dataset.t));
+$('#bt').onclick=toggleTas;$('#tr').onclick=()=>tasStart('rec');$('#tpl').onclick=()=>tasStart('play');$('#tst').onclick=()=>{tasMode('');msg('Movie stopped; you have control')};
+$('#trh').onclick=()=>{if(tas.mode!='play'){msg('Start playback, pause where you want, then press Rec from here.');return}gzInv(tas.f);tas.c.length=tas.f;tas.m.length=2*tas.f;tas.rr++;tas.mode='rec';msg('Recording from frame '+tas.f)};
+$('#tin').onclick=()=>{if(sel<0)return;gzInv(sel);tas.m.splice(2*sel,0,0,0);tas.c.splice(sel,0,0);saveTas()};
+$('#tdl').onclick=()=>{if(sel<0||sel>=tas.c.length)return;gzInv(sel);tas.m.splice(2*sel,2);tas.c.splice(sel,1);saveTas()};
+$('#tcl').onclick=()=>{if(confirm('Clear the current movie?')){tasMode('');tas.m=[];tas.c=[];tas.f=0;tas.rr=0;tas.state=null;gz.length=0;gzL.length=0;saveTas()}};
+$('#tim').onclick=()=>$('#tfi').click();$('#tfi').onchange=async e=>{const f=e.target.files[0];if(f){const t=await f.text();if(t.trimStart()[0]=='{')importMovie(t);else importFm2(t)}e.target.value=''};
+$('#tex').onclick=exportMovie;$('#tex2').onclick=exportFm2;
+$('#hsl').oninput=e=>{if(hist.view){hist.play=0;$('#hp').textContent='▶ Play';histSeek(hist.base+ +e.target.value)}};
+$('#hb').onclick=()=>{if(hist.view){hist.play=0;histSeek(hist.pos-1)}};$('#hf').onclick=()=>{if(hist.view){hist.play=0;histSeek(hist.pos+1)}};
+$('#hp').onclick=()=>{if(!hist.view)return;hist.play=!hist.play;if(hist.pos>=hist.f)hist.play=0;$('#hp').textContent=hist.play?'❚❚ Pause':'▶ Play'};
+$('#hms').onclick=()=>{if(hist.view)hist.ms=hist.pos};$('#hme').onclick=()=>{if(hist.view)hist.me=hist.pos};
+$('#hgb').onclick=()=>{if(hist.view){hist.play=0;histSeek(Math.floor(+$('#hgo').value)||0)}};$('#hgo').onkeydown=e=>{if(e.key=='Enter'&&hist.view){hist.play=0;histSeek(Math.floor(+e.target.value)||0)}};
+$('#hres').onclick=hResume;$('#hst').onclick=()=>{if(hist.view)saveS()};$('#hex').onclick=hExport;
+$('#hmin').onchange=e=>{hist.max=Math.max(0,Math.min(30,+e.target.value||0));hist.on=hist.max>0?1:0;if(!hist.on)histReset()};
+for(const k of ['ovIcon','ovFrame','ovLag','ovIn']){const e=$('#'+k);e.checked=!!set[k];e.onchange=()=>{set[k]=+e.checked;saveSet();if(run){blit();drawOverlay()}}}
+$('#spd').onchange=e=>{spd=+e.target.value;applySet();if(spd!=1)gv=0;msg('Speed '+Math.round(spd*100)+'%')};
+// ----- loop -----
+let gpOK=true;
+function getPads(){if(!gpOK)return[];try{return[...navigator.getGamepads()].filter(Boolean)}catch(e){gpOK=false;return[]}}
+function applyInput(){
+ if(tas.mode=='play'){if(tas.f>=tas.c.length){tasMode('');msg('Movie finished - you have control')}
+  else{const f=tas.f,c=tas.c[f];if(c&2)core.restore(power);else if(c&1){core.reset(0);hist.pend=1}for(let p=0;p<2;p++)core.input(p,tas.m[2*f+p]);lastIn[0]=tas.m[2*f];lastIn[1]=tas.m[2*f+1];tas.f++;return}}
+ const r=[0,0];for(let p=0;p<2;p++){let mk=kb[p]|pad[p];if(set.prot){if((mk&768)==768)mk&=~768;if((mk&3072)==3072)mk&=~3072}core.input(p,mk);r[p]=mk}
+ lastIn[0]=r[0];lastIn[1]=r[1];
+ if(tas.mode=='rec'){const f=tas.f++;while(tas.c.length<=f){tas.c.push(0);tas.m.push(0,0)}tas.m[2*f]=r[0];tas.m[2*f+1]=r[1];tas.c[f]=tas.pend;tas.pend=0}}
+function loop(ts){requestAnimationFrame(loop);const dt=Math.min(ts-last,100);last=ts;pollPads();if(!tp.hidden){if(tab=='ed'){drawRoll();edUpdate()}else tsUpdate();if(tab=='hi')hTick(dt)}if(!run||paused||sm.open)return;
+ const ft=1000/core.fps/spd;acc=Math.min(acc+dt,50);const au=spd==1&&ac&&ac.state=='running',fl=()=>rw-rr&32767;let n=0;
+ while(n<(spd>1?12:4)&&(au?fl()<1800&&(acc>=ft||fl()<600):acc>=ft)){acc=Math.max(acc-ft,0);stepLive();n++}
+ if(n){blit();drawOverlay()}}
+requestAnimationFrame(loop);
+function pause(){paused^=1;$('#bp').textContent=paused?'Resume':'Pause';if(run)msg(paused?'Paused':'Running ['+core.name+']')}
+function fs(){document.fullscreenElement?document.exitFullscreen():cv.requestFullscreen&&cv.requestFullscreen()}
+// ----- bindings -----
+const SYS={pause:'Pause',save:'Save state',load:'Load state',slotp:'Previous slot',slotn:'Next slot',reset:'Reset',fs:'Fullscreen',menu:'Settings menu',tas:'TAS editor',adv:'Frame advance'};
+const DK1={A:'KeyX',B:'KeyZ',X:'KeyS',Y:'KeyA',L:'KeyD',R:'KeyC',Select:'ShiftRight',Start:'Enter',Up:'ArrowUp',Down:'ArrowDown',Left:'ArrowLeft',Right:'ArrowRight'};
+const DK2={A:'Period',B:'Comma',Select:'KeyM',Start:'KeyN',Up:'KeyI',Down:'KeyK',Left:'KeyJ',Right:'KeyL'};
+const DKS={pause:'KeyP',save:'KeyQ',load:'KeyE',slotp:'Digit1',slotn:'Digit2',reset:'KeyR',fs:'KeyF',menu:'KeyO',tas:'KeyT',adv:'KeyG'};
+const DG={A:1,B:0,X:3,Y:2,L:4,R:5,Select:8,Start:9,Up:12,Down:13,Left:14,Right:15};
+let keys={},gpb={};
+function defBinds(){keys={};gpb={};BT.forEach(b=>{keys['p1_'+b]=DK1[b]||'';keys['p2_'+b]=DK2[b]||'';gpb['g_'+b]=DG[b]});for(const s in SYS){keys['sys_'+s]=DKS[s];gpb['g_'+s]=-1}}
+defBinds();try{const o=JSON.parse(localStorage.retroBinds);Object.assign(keys,o.k);Object.assign(gpb,o.g)}catch(e){}
+const saveB=()=>{try{localStorage.retroBinds=JSON.stringify({k:keys,g:gpb})}catch(e){}};
+function sys(k){if(k=='pause')pause();else if(k=='save')saveS();else if(k=='load')loadS();else if(k=='reset'){if(run){core.reset(0);if(tas.mode=='rec')tas.pend=1;hist.pend=1;msg('Reset')}}else if(k=='fs')fs();else if(k=='menu')toggleMenu();else if(k=='tas')toggleTas();else if(k=='adv')advance();else{slot=(slot+(k=='slotn'?1:3))%4;msg('Slot '+(slot+1))}}
+const sm=$('#sm');
+function toggleMenu(){if(sm.open)sm.close();else{lis=null;renderSet();sm.showModal()}}
+function renderSet(){
+ const g=$('#gen');g.innerHTML='';
+ const row=(l,el)=>{const r=document.createElement('label');r.append(l,el);g.append(r)};
+ const inp=(type,k,mx)=>{const i=document.createElement('input');i.type=type;if(type=='checkbox'){i.checked=!!set[k];i.onchange=()=>{set[k]=+i.checked;saveSet();applySet()}}else{i.max=mx;i.value=set[k];i.oninput=()=>{set[k]=+i.value;saveSet();applySet()}}return i};
+ row('Block opposite directions (Left+Right / Up+Down)',inp('checkbox','prot'));row('Volume',inp('range','vol',100));row('Mute',inp('checkbox','mute'));
+ row('Smooth scaling (off = sharp pixels)',inp('checkbox','smooth'));
+ {const sel=document.createElement('select');[['Show everything (256×240)',0],['Crop top & bottom 8px (256×224)',1],['Crop 8px on all sides (240×224)',2]].forEach(([t,v])=>{const o=document.createElement('option');o.value=v;o.textContent=t;sel.append(o)});sel.value=set.ovs|0;sel.onchange=()=>{set.ovs=+sel.value;saveSet();applyCrop()};row('Overscan area',sel)}row('Analog stick dead zone',inp('range','dz',90));
+ const bt=(t,f)=>{const x=document.createElement('button');x.textContent=t;x.onclick=f;g.append(x)};
+ bt('Export battery save (.sav)',exportSave);bt('Import battery save…',()=>$('#fsv').click());bt('Reset all bindings',()=>{defBinds();saveB();renderSet()});
+ const gs=getPads();
+ $('#gpl').textContent=(gpOK?'':'Controller access is blocked in this embedded view; open the file directly in a browser or the desktop app. ')+'Controllers: '+(gs.length?gs.map((x,i)=>'P'+(i+1)+': '+x.id).join(' | '):'none detected (press a button on your controller). Click a binding, then press a key/button; Esc cancels, Delete clears.');
+ const t=$('#bind');t.innerHTML='';
+ ['Action','Keyboard P1','Keyboard P2','Controller'].forEach(h=>{const d=document.createElement('b');d.textContent=h;t.append(d)});
+ const lab=s=>{const d=document.createElement('span');d.textContent=s;t.append(d)};
+ const cell=(kind,id)=>{const x=document.createElement('button');x.textContent=lis&&lis.k==id?'press…':kind=='k'?keys[id]||'—':gpb[id]>=0?'Button '+gpb[id]:'—';x.onclick=()=>{lis={t:kind,k:id};renderSet()};t.append(x)};
+ (core||CORES.nes).btns.forEach(b=>{lab(b);cell('k','p1_'+b);cell('k','p2_'+b);cell('g','g_'+b)});
+ for(const s in SYS){lab(SYS[s]);cell('k','sys_'+s);t.append(document.createElement('span'));cell('g','g_'+s)}}
+const HAT=[[8],[8,11],[11],[9,11],[9],[9,10],[10],[8,10]];
+function pollPads(){
+ const gs=getPads(),dz=set.dz/100,cur={};pad=[0,0];
+ gs.forEach((g,i)=>{let mk=0;
+  if(lis&&lis.t=='g'){const bi=g.buttons.findIndex(b=>b.pressed);if(bi>=0){gpb[lis.k]=bi;lis=null;saveB();renderSet()}return}
+  BT.forEach((b,j)=>{const k=gpb['g_'+b];if(k>=0&&g.buttons[k]&&g.buttons[k].pressed)mk|=1<<j});
+  const ax=g.axes[0]||0,ay=g.axes[1]||0;if(ax<-dz)mk|=1024;if(ax>dz)mk|=2048;if(ay<-dz)mk|=256;if(ay>dz)mk|=512;
+  if(g.mapping!='standard'&&g.axes.length>9){const h=g.axes[9];if(h>=-1&&h<=1)HAT[Math.round((h+1)*3.5)].forEach(b=>mk|=1<<b)}
+  if(i<2)pad[i]=mk;
+  for(const s in SYS){const k=gpb['g_'+s];if(k>=0&&g.buttons[k]&&g.buttons[k].pressed)cur[s]=1}});
+ if(!lis)for(const s in cur)if(!prevSys[s])sys(s);
+ prevSys=cur}
+addEventListener('gamepadconnected',e=>{msg('Controller connected: '+e.gamepad.id);if(sm.open)renderSet()});
+addEventListener('gamepaddisconnected',()=>{if(sm.open)renderSet()});
+addEventListener('keydown',e=>{
+ if(lis&&lis.t=='k'){e.preventDefault();if(e.code!='Escape'){for(const k in keys)if(keys[k]==e.code)keys[k]='';keys[lis.k]=e.code=='Delete'?'':e.code;saveB()}lis=null;renderSet();return}
+ if(lis||sm.open)return;
+ for(const k in keys)if(keys[k]&&keys[k]==e.code){e.preventDefault();if(k[0]=='p')kb[k[1]-1]|=1<<BT.indexOf(k.slice(3));else if(!e.repeat||k=='sys_adv')sys(k.slice(4))}});
+addEventListener('keyup',e=>{for(const k in keys)if(k[0]=='p'&&keys[k]==e.code)kb[k[1]-1]&=~(1<<BT.indexOf(k.slice(3)))});
+addEventListener('blur',()=>kb=[0,0]);
+$('#bl').onclick=()=>$('#f').click();$('#f').onchange=e=>e.target.files[0]&&loadRom(e.target.files[0]);
+$('#fsv').onchange=async e=>{const f=e.target.files[0];if(!f||!core||!core.getSave()){msg('Load a battery-backed game first.');return}core.setSave(new Uint8Array(await f.arrayBuffer()));await flushSave();core.reset(0);msg('Imported save')};
+$('#bf').onclick=fs;cv.ondblclick=fs;$('#bp').onclick=pause;$('#brs').onclick=()=>sys('reset');$('#bs').onclick=saveS;$('#bld').onclick=loadS;$('#bm').onclick=toggleMenu;$('#smx').onclick=()=>sm.close();
+sm.addEventListener('close',()=>{lis=null});
+const dz_=$('#drop');addEventListener('dragover',e=>{e.preventDefault();dz_.classList.add('o')});addEventListener('dragleave',()=>dz_.classList.remove('o'));
+addEventListener('drop',e=>{e.preventDefault();dz_.classList.remove('o');if(e.dataTransfer.files[0])loadRom(e.dataTransfer.files[0])});
+</script></body></html>

@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sharp2D Engine</title>
+<style>
+:root{--bg:#f3f4f6;--pn:#fff;--bd:#d4d7dd;--tx:#1f2430;--mu:#6b7280;--ac:#3b82f6;--cv:#e9ecf1;--gr:#d5d9e0;--ed:#fafafa;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#1b1e24;--pn:#242830;--bd:#363b46;--tx:#e4e7ec;--mu:#8b93a1;--ac:#5b9dff;--cv:#14161b;--gr:#262a33;--ed:#1a1d23}}
+:root[data-theme=dark]{--bg:#1b1e24;--pn:#242830;--bd:#363b46;--tx:#e4e7ec;--mu:#8b93a1;--ac:#5b9dff;--cv:#14161b;--gr:#262a33;--ed:#1a1d23}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}html,body{height:100%;margin:0}
+body{font:12px system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+#wrap{height:100%;overflow:auto}
+#app{min-width:900px;height:100%;display:grid;grid-template:38px 1fr 230px/190px 1fr 240px;grid-template-areas:"tb tb tb" "hi cv in" "bt bt bt"}
+.pn{background:var(--pn);border:1px solid var(--bd);overflow:auto;min-height:0}
+button,select,input{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--bd);border-radius:4px;padding:3px 7px}
+button{cursor:pointer}input{width:100%;min-width:0}[hidden]{display:none!important}
+#tb{grid-area:tb;display:flex;align-items:center;gap:6px;padding:0 8px;overflow:hidden}.mu{color:var(--mu);white-space:nowrap}
+#play{background:#2fa36b;color:#fff;border:0;font-weight:600}.playing #play{background:#e5484d}
+#hi{grid-area:hi}#in{grid-area:in}#bt{grid-area:bt;display:flex;flex-direction:column}
+#hi h4{margin:0;padding:6px 8px;color:var(--mu);font-size:10px;text-transform:uppercase}#tree{min-height:140px}
+#help{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;z-index:9;padding:3vh 3vw}#help.on{display:block}
+#hb{height:100%;max-width:900px;margin:auto;background:var(--pn);border:1px solid var(--bd);border-radius:8px;overflow:auto;padding:12px 24px;line-height:1.55;font-size:13px}
+#hb h1{margin:8px 0}#hb h2{margin:20px 0 6px;border-bottom:1px solid var(--bd)}#hb h3{margin:12px 0 4px}
+#hb code,#hb pre{font:12px ui-monospace,Menlo,monospace;background:var(--bg);border-radius:4px}#hb code{padding:1px 4px}#hb pre{padding:8px;overflow:auto}
+#hb table{border-collapse:collapse;width:100%;display:block;overflow:auto}#hb td{border:1px solid var(--bd);padding:3px 6px;vertical-align:top}
+.as{padding:3px 8px;cursor:pointer;white-space:nowrap}.as:hover{background:var(--bg)}
+.row{padding:3px 6px;cursor:pointer;white-space:nowrap}.row.sel{background:var(--ac);color:#fff}
+main{grid-area:cv;position:relative;overflow:hidden;border:1px solid var(--bd)}.playing main{outline:2px solid #e5484d;outline-offset:-2px}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block}
+.sec{padding:6px 8px;border-bottom:1px solid var(--bd)}.sec h5{margin:0 0 5px;color:var(--mu);text-transform:uppercase;font-size:10px}
+.f{display:grid;grid-template-columns:78px 1fr;gap:4px;align-items:center;margin:3px 0}.f input[type=checkbox]{width:auto;justify-self:start}.f input[type=color]{padding:0;height:22px}
+#bb{display:flex;gap:6px;align-items:center;padding:4px 8px;border-bottom:1px solid var(--bd)}
+#bm{flex:1;min-height:0;display:grid;grid-template-columns:1fr 320px}
+#ed{position:relative;min-height:0}
+#hl,#ta{font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;padding:8px;margin:0;position:absolute;inset:0;white-space:pre;tab-size:4;border:0;border-radius:0;width:100%}
+#hl{background:var(--ed);color:var(--tx);overflow:hidden;pointer-events:none}
+#ta{background:transparent;color:transparent;caret-color:var(--tx);resize:none;outline:none;overflow:auto}
+#ta::selection{background:rgba(91,157,255,.35)}
+i{font-style:normal}.kw{color:#c678dd}.ty{color:#2aa198}.st{color:#2f9e44}.cm{color:var(--mu)}.nm{color:#d97706}
+#con{overflow:auto;padding:6px 8px;font:12px ui-monospace,Menlo,monospace;border-left:1px solid var(--bd)}
+#con .i{color:var(--mu)}#con .e{color:#e5484d}#con .w{color:#d97706}
+#app{grid-template-columns:var(--lw,190px) 5px 1fr 5px var(--rw,250px);grid-template-rows:38px 1fr 5px var(--bh,230px);grid-template-areas:"tb tb tb tb tb" "dl sl cv sr dr" "sb sb sb sb sb" "db db db db db"}
+#dl{grid-area:dl}#sl{grid-area:sl}#sr{grid-area:sr}#dr{grid-area:dr}#sb{grid-area:sb}#db{grid-area:db}
+.sp{background:var(--bg);cursor:col-resize}#sb{cursor:row-resize}.sp:hover{background:var(--ac)}
+.dock{display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0}.dock.over{outline:2px dashed var(--ac);outline-offset:-3px}.dock.empty{border:1px dashed var(--mu)}
+.tabs{display:flex;gap:2px;padding:3px 4px 0;background:var(--bg);border-bottom:1px solid var(--bd);flex:none;overflow:hidden}
+.tab{padding:3px 10px;border:1px solid transparent;border-radius:4px 4px 0 0;cursor:grab;color:var(--mu);white-space:nowrap;user-select:none}
+.tab.on{background:var(--pn);color:var(--tx);border-color:var(--bd);border-bottom-color:var(--pn);margin-bottom:-1px}
+.dbody{flex:1;min-height:0;position:relative}.pnl{display:none;position:absolute;inset:0;overflow:auto}.pnl.on{display:block}.pnl.fl.on{display:flex;flex-direction:column}
+#tree{min-height:100%}#ed{flex:1}#con{border:0}
+</style></head><body>
+<div id="wrap"><div id="app">
+<header id="tb" class="pn"><b>Sharp2D</b><button id="play">▶ Play</button>
+<select id="add"><option value="">+ Add node…</option><option>Empty</option><option>Rect</option><option>Circle</option><option>Text</option><option>Sprite</option><option>Camera</option></select>
+<button id="im">Import image/GIF</button><input type="file" id="fa" accept="image/*" multiple hidden><button id="sv">Save</button><button id="ld">Load</button><button id="nw">New</button><input type="file" id="fi" accept=".json" hidden>
+<button id="hp">Help</button><button id="rl">Reset layout</button><span class="mu">Right-drag: pan · Wheel: zoom · Del: delete · Ctrl+D: duplicate · Esc: stop</span></header>
+<div id="dl" class="dock pn"></div><div id="sl" class="sp"></div>
+<main><canvas id="cv" tabindex="0"></canvas></main>
+<div id="sr" class="sp"></div><div id="dr" class="dock pn"></div>
+<div id="sb" class="sp"></div><div id="db" class="dock pn"></div>
+<div id="store" hidden>
+<div class="pnl" data-n="Hierarchy"><div id="tree"></div></div>
+<div class="pnl" data-n="Assets"><div id="assets"></div></div>
+<div class="pnl" data-n="Prefabs"><div id="prefabs"></div></div>
+<div class="pnl" data-n="Inspector" id="in"></div>
+<div class="pnl fl" data-n="Script"><div id="bb"><select id="ss"></select><button id="ns">+ Script</button><button id="ck">Check</button><span class="mu">C# subset, transpiled at Play · Y axis points down</span></div>
+<div id="ed"><pre id="hl"></pre><textarea id="ta" spellcheck="false" wrap="off"></textarea></div></div>
+<div class="pnl" data-n="Console" id="con"></div>
+</div>
+</div></div>
+<div id="help"><div id="hb"><button id="hx" style="float:right">Close ✕</button>
+<h1>Sharp2D help</h1>
+<p>Sharp2D is a node based 2D engine in a single HTML file: build a scene out of nodes, attach C# scripts, press Play.</p>
+<h2>Quick start</h2>
+<ol><li><b>+ Add node…</b> creates Rect, Circle, Text, Sprite, Empty or Camera nodes at the middle of the view.</li>
+<li>Click to select, drag to move, edit values in the inspector (right).</li>
+<li>Tick <b>Rigidbody</b> and <b>Collider</b> to make a node fall and collide.</li>
+<li>Pick a script in the Script box of the inspector and edit it in the C# editor at the bottom.</li>
+<li>Press <b>▶ Play</b>. <b>■ Stop</b> or <b>Esc</b> restores the scene exactly as it was before Play.</li></ol>
+<h2>Panels and layout</h2>
+<ul><li>Hierarchy, Assets, Prefabs, Inspector, Script and Console are tabs in three docks (left, right, bottom) around the scene view.</li>
+<li><b>Move a panel:</b> drag its tab onto another dock, or onto another tab to place it before that tab. A dock left with no tabs shrinks to a thin dashed strip you can still drop tabs onto.</li>
+<li><b>Resize:</b> drag the thin bars between the docks and the scene view.</li>
+<li>Pressing Play switches to the Console tab. Drag Console into a different dock from Script to watch both at once.</li>
+<li>The layout is remembered in browser storage. <b>Reset layout</b> restores the default.</li></ul>
+<h2>Editor controls</h2>
+<table><tr><td>Left click / drag</td><td>Select / move (parent space aware)</td></tr><tr><td>Right or middle drag</td><td>Pan the scene view</td></tr><tr><td>Mouse wheel</td><td>Zoom to cursor</td></tr><tr><td>Delete / Backspace</td><td>Delete selected node and its children</td></tr><tr><td>Ctrl or Cmd + D</td><td>Duplicate selected node with its children</td></tr><tr><td>Esc</td><td>Stop playing / close this page</td></tr><tr><td>Hierarchy drag and drop</td><td>Drop on a node to parent to it, on empty space to unparent. Children inherit position, rotation and scale. Local values are kept when reparenting.</td></tr><tr><td>Save / Load / New</td><td>Scene to .json file (includes images and GIFs) / load one / reset to the demo. The scene also autosaves to browser storage every 3 s while not playing; very large GIFs can exceed that quota, so use Save.</td></tr></table>
+<h2>Nodes</h2>
+<table><tr><td>Empty</td><td>Transform only. Use as a group or marker.</td></tr><tr><td>Rect / Circle</td><td>Coloured shape of Width x Height.</td></tr><tr><td>Text</td><td>Width, Font size (the Height field), Colour, Text.</td></tr><tr><td>Sprite</td><td>Shows an imported image or GIF. See below.</td></tr><tr><td>Camera</td><td>The first Camera in the hierarchy defines the Play view: the view is centred on it (the orange frame shows 800x450). Move it from a script to follow the player. With no camera the view is centred on 0,0.</td></tr></table>
+<p>Transform: x, y, rot (degrees, clockwise), sx, sy (scale; negative flips). <b>Y points down</b> (like Godot 2D). Nodes draw in hierarchy list order, later on top.</p>
+<h2>Images and GIF animation</h2>
+<ul><li><b>Import image/GIF</b> accepts PNG, JPG, WebP, SVG and GIF. If a Sprite is selected it is assigned to it, otherwise a new Sprite is created.</li>
+<li>Animated GIFs are decoded in full (all frames, per-frame delays, transparency, disposal, interlacing). One .gif is one animation, so no sprite sheets are needed. Looks wrong? Re-export the GIF without optimisation tricks.</li>
+<li>Assets live in the scene file as base64. The Assets list (left): click an asset to assign it to the selected Sprite, double-click to delete it.</li>
+<li>Sprite inspector: <b>Speed</b> (1 = normal, 0 = frozen, negative not supported), <b>Loop</b>, <b>Playing</b>, <b>Pixelated</b> (crisp scaling for pixel art). Width and Height default to the image size and then scale it.</li>
+<li>Sprites can also have Rigidbody and Collider; the collider is the Width x Height box.</li></ul>
+<h2>Inspector and prefabs</h2>
+<ul><li>The inspector shows the selected node: Node (name), Transform, Renderer, Sprite, Physics, Script, then the script fields. Values stay editable during Play for experiments but revert on Stop.</li>
+<li><b>Save as prefab</b> (top of the inspector) stores the selected node and all its children as a reusable template in the Prefabs list (left). Saving a node with the same name as an existing prefab overwrites that prefab.</li>
+<li>Click a prefab to place a new instance at the centre of the view. Instances are marked ⬢ in the hierarchy. Click ✕ on a prefab to delete it (instances become normal nodes).</li>
+<li>Edit one instance, then <b>Apply to prefab</b>: the prefab is updated and every other instance is rebuilt from it. Each instance keeps its own name, position, rotation, scale, parent and script field values, and moves to the top of the draw order. <b>Unlink</b> detaches an instance.</li>
+<li>Scripts spawn prefabs by name: <code>Instantiate("Coin", x, y)</code>.</li></ul>
+<h2>Physics</h2>
+<ul><li>Gravity is 1500 px/s² downward, multiplied by the node Gravity value (0 = floats).</li>
+<li>Rigidbody nodes move and are stopped by solid Colliders. A Collider without Rigidbody is static (ground, walls).</li>
+<li>Collision boxes are axis aligned: rotation is ignored, parent scale is included. Make moving bodies top level nodes (not children).</li>
+<li><b>Is trigger</b> colliders do not block; they only fire events.</li>
+<li>Events fire once when contact starts, on both nodes (only pairs where one node has a Rigidbody).</li></ul>
+<h2>Scripting in C#</h2>
+<p>Each node has at most one script. The <b>class name is the script name</b>: edit the class name to rename it (nodes keep their link). Scripts are plain C# text that Sharp2D translates to JavaScript when you press Play, so it is a <i>subset</i> of C#. <b>Check</b> compiles the current script and reports errors in the console (messages are JavaScript flavoured). Edits apply the next time you press Play.</p>
+<h3>Lifecycle methods</h3>
+<table><tr><td><code>Awake()</code> <code>Start()</code></td><td>Once when Play starts (or when created by Instantiate).</td></tr><tr><td><code>Update()</code> <code>LateUpdate()</code></td><td>Every frame. Physics runs between them.</td></tr><tr><td><code>OnTriggerEnter(GameObject other)</code></td><td>Contact began with a trigger.</td></tr><tr><td><code>OnCollisionEnter(GameObject other)</code></td><td>Contact began with a solid collider.</td></tr></table>
+<h3>Members available in every script</h3>
+<table><tr><td><code>gameObject</code>, <code>name</code></td><td>The node itself (fields: name, x, y, rot, sx, sy, w, h, color, text, parent, script). Other nodes passed in or returned by Find have the same fields.</td></tr>
+<tr><td><code>transform.position.x / .y</code></td><td>Local position (relative to parent). Also <code>transform.rotation</code> (degrees), <code>Translate(x, y)</code>, <code>Rotate(deg)</code>.</td></tr>
+<tr><td><code>rb</code></td><td>Only if Rigidbody is ticked, else null. <code>rb.velocity.x / .y</code> (px/s), <code>rb.isGrounded</code>, <code>rb.gravityScale</code>.</td></tr>
+<tr><td><code>sprite</code></td><td>Only on Sprite nodes. <code>speed</code>, <code>playing</code>, <code>loop</code>, <code>flipX</code>, <code>Play()</code>, <code>Stop()</code>, <code>Restart()</code>, <code>Set("name")</code> switches to the asset with that name (extension optional, e.g. <code>Set("run")</code> for run.gif).</td></tr>
+<tr><td><code>Input</code></td><td><code>GetKey(KeyCode.X)</code>, <code>GetKeyDown(...)</code>, <code>GetAxis("Horizontal" or "Vertical")</code> (WASD and arrows, -1 to 1).</td></tr>
+<tr><td><code>KeyCode</code></td><td>A to Z, <code>Space</code>, <code>LeftArrow</code> etc., <code>Return</code>, <code>LeftShift</code>, <code>Escape</code>.</td></tr>
+<tr><td><code>Time</code></td><td><code>deltaTime</code> (seconds), <code>time</code> (since Play).</td></tr>
+<tr><td><code>Mathf</code></td><td>PI, Deg2Rad, Abs, Sin, Cos, Atan2, Sqrt, Pow, Min, Max, Floor, Ceil, Round, Sign, Clamp, Lerp.</td></tr>
+<tr><td><code>Random.Range(a, b)</code></td><td>Float between a and b.</td></tr>
+<tr><td><code>Debug.Log / LogWarning / LogError</code></td><td>Write to the Console tab.</td></tr>
+<tr><td><code>Find("Name")</code>, <code>GameObject.Find("Name")</code></td><td>First live node with that name, or null.</td></tr>
+<tr><td><code>Instantiate(nodeOrPrefabName, x, y)</code></td><td>Clone a node with its children, or spawn a prefab by name, e.g. <code>Instantiate("Coin", 10, 20)</code>. Scripts run immediately. x, y optional. Returns the new root node.</td></tr>
+<tr><td><code>Destroy(node)</code></td><td>Remove a node and its children at the end of the frame.</td></tr>
+<tr><td><code>new Vector2(x, y)</code></td><td>Simple x, y object.</td></tr></table>
+<h3>Supported syntax</h3>
+<p>One class per script; fields (<code>public float speed = 5f;</code>, <code>int hp;</code> default 0 / false / null); methods; <code>if/else</code>, <code>for</code>, <code>foreach (var x in list)</code>, <code>while</code>, <code>switch</code>; locals with any of <code>int float double bool string var long Vector2 GameObject</code>; interpolated strings <code>$"HP: {hp}"</code>; <code>new List&lt;T&gt;()</code> with <code>.Add</code> and <code>.Count</code>; <code>.ToString()</code>; casts <code>(int)</code> and <code>(float)</code>; the <code>f</code> suffix on numbers. <code>using</code> lines and <code>[Attributes]</code> are ignored.</p>
+<h3>Things that differ from real C# (read this)</h3>
+<ul><li>There is only one number type. <b><code>5 / 2</code> is 2.5, not 2</b>. Use <code>Mathf.Floor</code> for integer division.</li>
+<li><code>(int)x</code> becomes a bitwise truncation placed in front of what follows, so write <code>(int)(a * b)</code> with parentheses.</li>
+<li>Fields and methods are looked up by bare name, so a local variable with the same name as a field shadows it. Do not use <code>this.</code> tricks; just use the name.</li>
+<li>Public fields (<code>public float speed = 5f;</code>) show up in the inspector under the script and can be set per node. Number, bool and string fields get matching inputs; any other type (for example <code>public GameObject target;</code>) takes a node name that is resolved to that node when Play starts. Private fields always start from their value in the code.</li>
+<li>Not supported: namespaces, generics beyond List, properties with <code>{ get; set; }</code>, <code>static</code> members, interfaces, inheritance other than MonoBehaviour, coroutines, <code>GetComponent</code>, <code>async</code>, <code>out/ref</code>, tuples, LINQ.</li>
+<li>A runtime error disables that one method for the rest of the Play session and logs it in red. Fix and Play again.</li>
+<li>Only write to <code>transform.position</code> on nodes without Rigidbody, or use <code>rb.velocity</code> for physics bodies.</li></ul>
+<h3>Examples</h3>
+<pre>// Animated character: swap GIFs and flip
+void Update() {
+    float h = Input.GetAxis("Horizontal");
+    rb.velocity.x = h * 200;
+    if (h != 0) { sprite.Set("run"); sprite.flipX = h &lt; 0; }
+    else sprite.Set("idle");
+}
+
+// Camera follow (put on the Camera node)
+void Update() {
+    var p = Find("Player");
+    if (p != null) { transform.position.x = p.x; transform.position.y = p.y - 60; }
+}
+
+// Spawner (Rect named Bullet kept as a template off screen)
+float timer = 0;
+void Update() {
+    timer += Time.deltaTime;
+    if (timer &gt; 1f) { timer = 0; Instantiate(Find("Bullet"), 100, 50); }
+}</pre>
+<p>Tip: a field declared with <code>float timer = 0;</code> at class level is persistent state, the same line inside a method is a fresh local.</p>
+</div></div>
+<script>
+const $=s=>document.querySelector(s),css=n=>getComputedStyle(document.documentElement).getPropertyValue(n),E=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+const GRAV=1500,ICON={Empty:'◇',Rect:'▭',Circle:'●',Text:'T',Sprite:'▣',Camera:'◉'};
+let S,sel=0,playing=false,snap,view={x:-60,y:-40,z:1},rt={keys:{},down:{},ct:{},inst:{}},cs=0,drag=null;
+const cv=$('#cv'),ta=$('#ta'),byId=id=>S.objs.find(o=>o.id===id);
+const TPL=n=>`using UnityEngine;
+
+public class ${n} : MonoBehaviour {
+    public float speed = 100f;
+
+    void Start() {
+        Debug.Log("${n} started");
+    }
+
+    void Update() {
+        transform.position.x += speed * Time.deltaTime;
+    }
+}
+`;
+const PLAYER=`using UnityEngine;
+
+public class PlayerController : MonoBehaviour {
+    public float speed = 260f;
+    public float jumpForce = 650f;
+    int coins = 0;
+
+    void Update() {
+        float h = Input.GetAxis("Horizontal");
+        rb.velocity.x = h * speed;
+        if (Input.GetKeyDown(KeyCode.Space) && rb.isGrounded) {
+            rb.velocity.y = -jumpForce;
+        }
+    }
+
+    void OnTriggerEnter(GameObject other) {
+        if (other.name == "Coin") {
+            coins++;
+            Debug.Log($"Coins: {coins}");
+            Destroy(other);
+        }
+    }
+}
+`;
+const SPIN=`using UnityEngine;
+
+public class Spinner : MonoBehaviour {
+    public float speed = 180f;
+
+    void Update() {
+        transform.rotation += speed * Time.deltaTime;
+    }
+}
+`;
+function mk(type,o={}){const t=type=='Text',c=type=='Camera',d={id:S.nid++,name:type,type,parent:0,x:0,y:0,rot:0,sx:1,sy:1,w:t?200:c?0:60,h:t?28:c?0:60,color:type=='Circle'?'#f2b84b':t?'#8b93a1':'#4f8cff',text:'Hello',rb:false,grav:1,col:false,trig:false,script:'',img:0,sp:1,ft:0,lp:true,ap:true,px:false,vel:{x:0,y:0},grounded:false};Object.assign(d,o);S.objs.push(d);return d}
+function demo(){S={nid:1,objs:[],assets:[],prefabs:[],scripts:[{name:'PlayerController',code:PLAYER},{name:'Spinner',code:SPIN}]};
+mk('Camera',{name:'Main Camera',x:400,y:225});
+mk('Rect',{name:'Ground',x:400,y:420,w:800,h:40,color:'#3f9b5c',col:true});
+mk('Rect',{name:'Platform',x:600,y:320,w:160,h:20,color:'#3f9b5c',col:true});
+mk('Rect',{name:'Player',x:100,y:370,w:40,h:40,rb:true,col:true,script:'PlayerController'});
+[[300,375],[600,285],[540,285]].forEach(([x,y])=>mk('Rect',{name:'Coin',x,y,w:20,h:20,color:'#f2b84b',col:true,trig:true,script:'Spinner'}));
+{const c=S.objs.find(o=>o.name=='Coin'),p={id:S.nid++,name:'Coin',objs:mkP(c.id).objs};S.prefabs.push(p);S.objs.forEach(o=>{if(o.name=='Coin')o.pf=p.id})}
+mk('Text',{name:'Hint',x:400,y:40,w:360,h:20,text:'A/D or arrows to move, Space to jump'});sel=0}
+// ---------- transforms ----------
+function wm(o){const p=o.parent&&byId(o.parent);return(p?wm(p):new DOMMatrix()).translate(o.x,o.y).rotate(o.rot).scale(o.sx,o.sy)}
+function cur(){if(!playing)return view;const c=S.objs.find(o=>o.type=='Camera'),m=c?wm(c):new DOMMatrix();return{x:m.e-cv.width/2,y:m.f-cv.height/2,z:1}}
+// ---------- C# subset -> JS ----------
+const fx=t=>t.replace(/\bforeach\s*\(\s*\w+\s+(\w+)\s+in\s+/g,'for(const $1 of ').replace(/\bfor\s*\(\s*(?:int|float|var)\s+/g,'for(let ')
+.replace(/\$"((?:\\.|[^"\\])*)"/g,(m,s)=>'`'+s.replace(/\{([^}:]+)(?::[^}]*)?\}/g,'${$1}')+'`')
+.replace(/\b(?:float|int|double|bool|string|long|var|Vector2|GameObject|List<\w+>)\s+(\w+)(?=\s*[=;])/g,'let $1')
+.replace(/\((?:int|long)\)\s*/g,'0|').replace(/\((?:float|double)\)\s*/g,'+').replace(/(\d)[fFdD]\b/g,'$1')
+.replace(/new List<\w+>\(\)/g,'[]').replace(/\.Count\b/g,'.length').replace(/\.Add\(/g,'.push(').replace(/\.ToString\(\)/g,'+""');
+function cs2js(src){let d=0;const out=[],P='^(?:(?:public|private|protected|static|readonly|override)\\s+)*';
+for(const ln of src.split('\n')){const t=ln.trim(),z=t.replace(/"(?:\\.|[^"\\])*"|\/\/.*/g,''),o0=d;d+=(z.match(/{/g)||[]).length-(z.match(/}/g)||[]).length;
+if(!t||/^(using|namespace)\b|^\[/.test(t)||o0==0)continue;
+if(o0==1){let m;if(t=='{'){out.push('{');continue}if(t=='}')continue;
+if(m=t.match(new RegExp(P+'[\\w<>\\[\\]]+\\s+(\\w+)\\s*\\(([^)]*)\\)\\s*({?)$'))){out.push('self.'+m[1]+'=function('+m[2].split(',').map(p=>p.trim().split(/\s+/).pop()).filter(Boolean)+')'+m[3]);continue}
+if(m=t.match(new RegExp(P+'([\\w<>\\[\\]]+)\\s+(\\w+)\\s*(?:=\\s*(.*))?;$'))){const n=/^(float|int|double|long)$/.test(m[1]);out.push('self.'+m[2]+'='+(m[3]!=null?fx(m[3]):n?0:m[1]=='bool'?false:'null')+';')}
+continue}
+out.push(t=='}'&&o0==2?'};':fx(t))}
+return out.join('\n')}
+// ---------- images and GIF ----------
+function lzw(m,d,n){const cc=1<<m,o=new Uint8Array(n);let D,z,nx,pv,b=0,bc=0,di=0,op=0;const ini=()=>{D=[];for(let i=0;i<cc;i++)D[i]=[i];D[cc]=D[cc+1]=[];z=m+1;nx=cc+2;pv=null};ini();
+while(op<n){while(bc<z&&di<d.length){b|=d[di++]<<bc;bc+=8}if(bc<z)break;const c=b&((1<<z)-1);b>>=z;bc-=z;if(c==cc){ini();continue}if(c==cc+1)break;
+let e=D[c];if(!e)e=pv.concat(pv[0]);if(pv&&nx<4096){D[nx++]=pv.concat(e[0]);if(nx==1<<z&&z<12)z++}for(let i=0;i<e.length&&op<n;i++)o[op++]=e[i];pv=e}return o}
+function gif(u){let p=6;const w=u[p]|u[p+1]<<8,h=u[p+2]|u[p+3]<<8,fl=u[p+4];p+=7;let G=null;if(fl&128){G=u.subarray(p,p+3*(2<<(fl&7)));p+=G.length}
+const cv=document.createElement('canvas');cv.width=w;cv.height=h;const x=cv.getContext('2d'),f=[];let g={d:100,t:-1,s:0},pd=0,pr=null,sn=null;
+while(p<u.length){const b=u[p++];
+if(b==0x21){const l=u[p++];if(l==0xF9)g={d:(u[p+2]|u[p+3]<<8)*10||100,t:u[p+1]&1?u[p+4]:-1,s:u[p+1]>>2&7};while(u[p])p+=u[p]+1;p++}
+else if(b==0x2C){const ix=u[p]|u[p+1]<<8,iy=u[p+2]|u[p+3]<<8,iw=u[p+4]|u[p+5]<<8,ih=u[p+6]|u[p+7]<<8,lf=u[p+8];p+=9;let C=G;if(lf&128){C=u.subarray(p,p+3*(2<<(lf&7)));p+=C.length}const m=u[p++],d=[];while(u[p]){for(let i=1;i<=u[p];i++)d.push(u[p+i]);p+=u[p]+1}p++;
+const px=lzw(m,d,iw*ih),rows=[];if(lf&64){for(const[s,t]of[[0,8],[4,8],[2,4],[1,2]])for(let y=s;y<ih;y+=t)rows.push(y)}else for(let y=0;y<ih;y++)rows.push(y);
+if(pd==2&&pr)x.clearRect(...pr);else if(pd==3&&sn)x.putImageData(sn,0,0);if(g.s==3)sn=x.getImageData(0,0,w,h);
+const im=x.createImageData(iw,ih);rows.forEach((y,r)=>{for(let i=0;i<iw;i++){const v=px[r*iw+i];if(v==g.t)continue;const q=(y*iw+i)*4;im.data[q]=C[v*3];im.data[q+1]=C[v*3+1];im.data[q+2]=C[v*3+2];im.data[q+3]=255}});
+const t=document.createElement('canvas');t.width=iw;t.height=ih;t.getContext('2d').putImageData(im,0,0);x.drawImage(t,ix,iy);
+const fc=document.createElement('canvas');fc.width=w;fc.height=h;fc.getContext('2d').drawImage(cv,0,0);f.push({c:fc,d:g.d});pd=g.s;pr=[ix,iy,iw,ih];g={d:100,t:-1,s:0}}
+else if(b==0x3B)break}
+return{w,h,f}}
+const AC={};
+function asset(id){const a=S.assets.find(a=>a.id==id);if(!a)return null;let r=AC[id];if(r)return r.ok?r:null;r=AC[id]={ok:0};
+const done=(f,w,h)=>Object.assign(r,{ok:1,f,w,h,tot:f.reduce((s,x)=>s+x.d,0)||1});
+try{if(/^data:image\/gif/.test(a.data)){const g=gif(Uint8Array.from(atob(a.data.split(',')[1]),c=>c.charCodeAt(0)));done(g.f,g.w,g.h)}else{const i=new Image();i.onload=()=>done([{c:i,d:1e9}],i.width,i.height);i.src=a.data}}catch(e){log('Asset '+a.name+': '+e.message,'e')}return null}
+const fr=(o,r)=>{if(r.f.length<2)return r.f[0].c;const t=o.lp===false?Math.min(o.ft,r.tot-1):o.ft%r.tot;let a=0;for(const x of r.f){a+=x.d;if(t<a)return x.c}return r.f[r.f.length-1].c};
+const SP=o=>({get speed(){return o.sp},set speed(v){o.sp=v},get playing(){return o.ap!==false},set playing(v){o.ap=v},get loop(){return o.lp},set loop(v){o.lp=v},get flipX(){return o.sx<0},set flipX(v){o.sx=Math.abs(o.sx)*(v?-1:1)},Play(){o.ap=true},Stop(){o.ap=false},Restart(){o.ft=0;o.ap=true},
+Set(n){const a=S.assets.find(a=>a.name==n||a.name.replace(/\.\w+$/,'')==n);if(a&&o.img!=a.id){o.img=a.id;o.ft=0}}});
+// ---------- prefabs and script fields ----------
+const sub=id=>[byId(id),...S.objs.filter(c=>c.parent==id).flatMap(c=>sub(c.id))];
+const mkP=id=>{const o=byId(id),objs=sub(id).map(n=>JSON.parse(JSON.stringify(n)));objs[0].parent=0;delete objs[0].pf;return{id:o.pf||0,objs}};
+function inst(p,over){const m={},ns=p.objs.map(n=>{const c=JSON.parse(JSON.stringify(n));m[n.id]=c.id=S.nid++;return c});ns.forEach(c=>c.parent=c.parent&&m[c.parent]||0);Object.assign(ns[0],over);if(p.id)ns[0].pf=p.id;return ns}
+function pub(code){let d=0;const out=[];for(const ln of code.split('\n')){const t=ln.trim(),z=t.replace(/"(?:\\.|[^"\\])*"|\/\/.*/g,''),o0=d;d+=(z.match(/{/g)||[]).length-(z.match(/}/g)||[]).length;
+const m=o0==1&&t.match(/^public\s+([\w<>]+)\s+(\w+)\s*(?:=\s*(.*))?;$/);if(m){let v;try{v=m[3]!=null?new Function('return '+fx(m[3]))():/^(float|int|double|long)$/.test(m[1])?0:m[1]=='bool'?false:m[1]=='string'?'':null}catch(e){v=null}out.push({t:m[1],n:m[2],v})}}return out}
+// ---------- runtime API ----------
+const Time={deltaTime:0,time:0},K=(a,b)=>rt.keys[a]||rt.keys[b]?1:0;
+function log(m,c=''){const d=document.createElement('div');d.className=c;d.textContent=m;$('#con').append(d);$('#con').scrollTop=1e9}
+const kill=o=>{o.dead=1;S.objs.filter(c=>c.parent==o.id).forEach(kill)};
+const API={Time,
+Input:{GetKey:k=>!!rt.keys[k],GetKeyDown:k=>!!rt.down[k],GetAxis:a=>a=='Horizontal'?K('KeyD','ArrowRight')-K('KeyA','ArrowLeft'):a=='Vertical'?K('KeyW','ArrowUp')-K('KeyS','ArrowDown'):0},
+KeyCode:new Proxy({},{get:(t,k)=>({LeftArrow:'ArrowLeft',RightArrow:'ArrowRight',UpArrow:'ArrowUp',DownArrow:'ArrowDown',Return:'Enter',LeftShift:'ShiftLeft'})[k]||(k.length==1?'Key'+k:k)}),
+Mathf:{PI:Math.PI,Deg2Rad:Math.PI/180,Abs:Math.abs,Sin:Math.sin,Cos:Math.cos,Atan2:Math.atan2,Sqrt:Math.sqrt,Pow:Math.pow,Min:Math.min,Max:Math.max,Floor:Math.floor,Ceil:Math.ceil,Round:Math.round,Sign:Math.sign,Clamp:(v,a,b)=>Math.min(b,Math.max(a,v)),Lerp:(a,b,t)=>a+(b-a)*t},
+Random:{Range:(a,b)=>a+Math.random()*(b-a)},
+Debug:{Log:m=>log(String(m)),LogWarning:m=>log(String(m),'w'),LogError:m=>log(String(m),'e')},
+Vector2:function(x,y){this.x=x;this.y=y},
+Destroy:o=>o&&kill(o),Find:n=>S.objs.find(o=>o.name==n&&!o.dead)||null,GameObject:{Find:n=>S.objs.find(o=>o.name==n&&!o.dead)||null},
+Instantiate:(src,x,y)=>{const p=typeof src=='string'?S.prefabs.find(p=>p.name==src):src&&mkP(src.id);if(!p){log('Instantiate: nothing named '+src,'e');return null}const ns=inst(p,x==null?{}:{x,y});S.objs.push(...ns);ns.forEach(attach);ns.forEach(n=>callS(n,'Awake'));ns.forEach(n=>callS(n,'Start'));return ns[0]}};
+const T=o=>({position:new Proxy({},{get:(t,k)=>o[k],set:(t,k,v)=>(o[k]=v,1)}),get rotation(){return o.rot},set rotation(v){o.rot=v},Translate(x,y){o.x+=x;o.y+=y},Rotate(d){o.rot+=d}});
+const RB=o=>({get velocity(){return o.vel},set velocity(v){o.vel={x:v.x,y:v.y}},get isGrounded(){return o.grounded},get gravityScale(){return o.grav},set gravityScale(v){o.grav=v}});
+const compile=sc=>new Function('self',...Object.keys(API),'with(self){'+cs2js(sc.code)+'\n}');
+function attach(o){const sc=S.scripts.find(s=>s.name==o.script);if(!sc)return;try{const self={gameObject:o,name:o.name,transform:T(o),rb:o.rb?RB(o):null,sprite:o.type=='Sprite'?SP(o):null};compile(sc)(self,...Object.values(API));for(const f of pub(sc.code))if(o.props&&f.n in o.props){const v=o.props[f.n];self[f.n]=/^(float|int|double|long|bool|string)$/.test(f.t)?v:S.objs.find(n=>n.name==v&&!n.dead)||null}rt.inst[o.id]=self}catch(e){log(sc.name+': '+e.message,'e')}}
+function callS(o,n,...a){const s=rt.inst[o.id];if(s&&typeof s[n]=='function')try{s[n](...a)}catch(e){log(o.name+'.'+n+': '+e.message,'e');s[n]=null}}
+// ---------- play / physics ----------
+function play(){if(playing)return;snap=JSON.stringify(S);playing=true;rt={keys:{},down:{},ct:{},inst:{}};Time.time=0;$('#con').innerHTML='';$('#app').classList.add('playing');$('#play').textContent='■ Stop';show('Console');document.activeElement.blur();cv.focus();
+S.objs.forEach(attach);S.objs.slice().forEach(o=>callS(o,'Awake'));S.objs.slice().forEach(o=>callS(o,'Start'))}
+function stop(){if(!playing)return;playing=false;drag=null;S=JSON.parse(snap);$('#app').classList.remove('playing');$('#play').textContent='▶ Play';tree();insp()}
+const box=o=>{const m=wm(o);return{x:m.e,y:m.f,hw:o.w*Math.hypot(m.a,m.b)/2,hh:o.h*Math.hypot(m.c,m.d)/2}};
+const hit=(a,b,p=0)=>Math.abs(a.x-b.x)<a.hw+b.hw+p&&Math.abs(a.y-b.y)<a.hh+b.hh+p;
+function physics(dt){const cols=S.objs.filter(o=>o.col&&!o.dead);
+function res(o,ax){const a=box(o);for(const c of cols){if(c===o||c.dead||c.trig||o.trig)continue;const b=box(c);if(!hit(a,b))continue;
+if(ax){o.x+=a.x<b.x?-(a.x+a.hw-b.x+b.hw):b.x+b.hw-a.x+a.hw;o.vel.x=0}else{const up=a.y<b.y;o.y+=up?-(a.y+a.hh-b.y+b.hh):b.y+b.hh-a.y+a.hh;if(up)o.grounded=true;o.vel.y=0}Object.assign(a,box(o))}}
+for(const o of S.objs){if(!o.rb||o.dead)continue;o.vel.y+=GRAV*o.grav*dt;o.grounded=false;o.x+=o.vel.x*dt;res(o,1);o.y+=o.vel.y*dt;res(o,0)}
+for(const o of S.objs){if(!o.col||o.dead||!o.rb)continue;const a=box(o);for(const c of cols){if(c===o||c.dead)continue;const k=o.id+'>'+c.id,h=hit(a,box(c),1);
+if(h&&!rt.ct[k]){rt.ct[k]=1;const e=o.trig||c.trig?'OnTriggerEnter':'OnCollisionEnter';callS(o,e,c);callS(c,e,o)}else if(!h)delete rt.ct[k]}}}
+function step(dt){Time.deltaTime=dt;Time.time+=dt;S.objs.slice().forEach(o=>!o.dead&&callS(o,'Update'));physics(dt);S.objs.slice().forEach(o=>!o.dead&&callS(o,'LateUpdate'));S.objs=S.objs.filter(o=>!o.dead);rt.down={}}
+// ---------- rendering ----------
+function draw(){const W=cv.width=cv.clientWidth,H=cv.height=cv.clientHeight,c=cv.getContext('2d'),v=cur();c.fillStyle=css('--cv');c.fillRect(0,0,W,H);
+const B=new DOMMatrix().scale(v.z).translate(-v.x,-v.y);
+if(!playing){c.setTransform(B);c.strokeStyle=css('--gr');c.lineWidth=1/v.z;c.beginPath();const g=50;for(let x=Math.floor(v.x/g)*g;x<v.x+W/v.z;x+=g){c.moveTo(x,v.y);c.lineTo(x,v.y+H/v.z)}for(let y=Math.floor(v.y/g)*g;y<v.y+H/v.z;y+=g){c.moveTo(v.x,y);c.lineTo(v.x+W/v.z,y)}c.stroke()}
+for(const o of S.objs){const m=wm(o);c.setTransform(B.multiply(m));const k=1/(v.z*Math.hypot(m.a,m.b))||1;c.fillStyle=o.color;
+if(o.type=='Rect')c.fillRect(-o.w/2,-o.h/2,o.w,o.h);
+else if(o.type=='Circle'){c.beginPath();c.ellipse(0,0,o.w/2,o.h/2,0,0,7);c.fill()}
+else if(o.type=='Sprite'){const r=asset(o.img);if(r){if(!o.sized){o.w=r.w;o.h=r.h;o.sized=1}if(o.ap!==false)o.ft=(o.ft||0)+DT*1000*o.sp;c.imageSmoothingEnabled=!o.px;c.drawImage(fr(o,r),-o.w/2,-o.h/2,o.w,o.h)}else{c.strokeStyle=css('--mu');c.strokeRect(-o.w/2,-o.h/2,o.w,o.h)}}
+else if(o.type=='Text'){c.font=o.h+'px system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillText(o.text,0,0)}
+else if(!playing){c.strokeStyle='#e5a23c';c.lineWidth=2*k;if(o.type=='Camera')c.strokeRect(-400,-225,800,450);c.beginPath();c.moveTo(-8*k,0);c.lineTo(8*k,0);c.moveTo(0,-8*k);c.lineTo(0,8*k);c.stroke()}
+if(!playing&&o.id==sel){c.strokeStyle=css('--ac');c.lineWidth=2*k;const w=o.w||16,h=o.h||16;c.strokeRect(-w/2,-h/2,w,h)}}}
+// ---------- editor interaction ----------
+const ptr=e=>{const r=cv.getBoundingClientRect(),v=cur();return{x:(e.clientX-r.left)/v.z+v.x,y:(e.clientY-r.top)/v.z+v.y}};
+function pickAt(p){for(let i=S.objs.length-1;i>=0;i--){const o=S.objs[i],q=wm(o).inverse().transformPoint(new DOMPoint(p.x,p.y));if(Math.abs(q.x)<=(o.w||30)/2&&Math.abs(q.y)<=(o.h||30)/2)return o.id}return 0}
+cv.oncontextmenu=e=>e.preventDefault();
+cv.onmousedown=e=>{if(playing)return;if(e.button){drag={pan:1,sx:e.clientX,sy:e.clientY,vx:view.x,vy:view.y};return}const p=ptr(e),id=pickAt(p);pick(id);if(id){const o=byId(id);drag={o,px:p.x,py:p.y,ox:o.x,oy:o.y}}};
+addEventListener('mousemove',e=>{if(!drag)return;if(drag.pan){view.x=drag.vx-(e.clientX-drag.sx)/view.z;view.y=drag.vy-(e.clientY-drag.sy)/view.z;return}
+const p=ptr(e),o=drag.o,P=o.parent?wm(byId(o.parent)).inverse():new DOMMatrix(),a=P.transformPoint(new DOMPoint(0,0)),b=P.transformPoint(new DOMPoint(p.x-drag.px,p.y-drag.py));o.x=Math.round(drag.ox+b.x-a.x);o.y=Math.round(drag.oy+b.y-a.y)});
+addEventListener('mouseup',()=>drag=null);
+cv.onwheel=e=>{if(playing)return;e.preventDefault();const p=ptr(e),r=cv.getBoundingClientRect(),z=Math.min(4,Math.max(.2,view.z*(e.deltaY<0?1.1:.9)));view.z=z;view.x=p.x-(e.clientX-r.left)/z;view.y=p.y-(e.clientY-r.top)/z};
+addEventListener('keydown',e=>{const t=e.target.tagName,typing=t=='INPUT'||t=='TEXTAREA'||t=='SELECT';
+if(playing){if(e.code=='Escape'){stop();return}if(typing)return;rt.keys[e.code]=1;if(!e.repeat)rt.down[e.code]=1;if(/Space|Arrow/.test(e.code))e.preventDefault();return}
+if(typing)return;if(e.key=='Delete'||e.key=='Backspace')del();if((e.ctrlKey||e.metaKey)&&e.key=='d'){e.preventDefault();dup()}});
+addEventListener('keyup',e=>{delete rt.keys[e.code]});
+function del(){const o=byId(sel);if(!o)return;const k=id=>{S.objs.filter(c=>c.parent==id).forEach(c=>k(c.id));S.objs=S.objs.filter(c=>c.id!=id)};k(o.id);pick(0)}
+function dup(){const o=byId(sel);if(!o)return;const ns=inst(mkP(o.id),{name:o.name+' copy',x:o.x+20,y:o.y+20,parent:o.parent});S.objs.push(...ns);pick(ns[0].id)}
+function pick(id){sel=id;tree();insp()}
+function reparent(id,pid){if(playing||id==pid)return;for(let p=byId(pid);p;p=byId(p.parent))if(p.id==id)return;byId(id).parent=pid;tree()}
+function tree(){const el=$('#tree');el.innerHTML='';const walk=(pid,d)=>S.objs.filter(o=>o.parent==pid).forEach(o=>{const r=document.createElement('div');r.className='row'+(o.id==sel?' sel':'');r.style.paddingLeft=6+d*14+'px';r.textContent=ICON[o.type]+' '+o.name+(o.pf?' ⬢':'');r.draggable=true;
+r.onclick=()=>pick(o.id);r.ondragstart=e=>e.dataTransfer.setData('t',o.id);r.ondragover=e=>e.preventDefault();r.ondrop=e=>{e.preventDefault();e.stopPropagation();reparent(+e.dataTransfer.getData('t'),o.id)};el.append(r);walk(o.id,d+1)});walk(0,0)}
+$('#tree').ondragover=e=>e.preventDefault();$('#tree').ondrop=e=>{e.preventDefault();reparent(+e.dataTransfer.getData('t'),0)};
+function insp(){const o=byId(sel),el=$('#in');if(!o){el.innerHTML='<div class="sec">Nothing selected</div>';return}
+const row=(k,t,l)=>`<label class="f">${l||k}<input data-k="${k}" type="${t}" ${t=='checkbox'?(o[k]?'checked':''):`value="${E(o[k])}"`}></label>`,ty=o.type;
+let h=`<div class="sec"><h5>Node · ${ty}</h5>${row('name','text','Name')}<button data-act="pf">Save as prefab</button>${o.pf?' <button data-act="apply">Apply to prefab</button> <button data-act="unlink">Unlink</button>':''}</div><div class="sec"><h5>Transform</h5>${['x','y','rot','sx','sy'].map(k=>row(k,'number')).join('')}</div>`;
+if(/Rect|Circle|Text|Sprite/.test(ty))h+=`<div class="sec"><h5>Renderer</h5>${row('w','number','Width')}${row('h','number',ty=='Text'?'Font size':'Height')}${row('color','color')}${ty=='Text'?row('text','text'):''}</div>`;
+if(/Rect|Circle|Sprite/.test(ty))h+=`<div class="sec"><h5>Physics</h5>${row('rb','checkbox','Rigidbody')}${row('grav','number','Gravity')}${row('col','checkbox','Collider')}${row('trig','checkbox','Is trigger')}</div>`;
+if(ty=='Sprite')h+=`<div class="sec"><h5>Sprite</h5><select data-k="img" style="width:100%"><option value="0">(none)</option>${S.assets.map(a=>`<option value="${a.id}" ${a.id==o.img?'selected':''}>${E(a.name)}</option>`).join('')}</select>${row('sp','number','Speed')}${row('lp','checkbox','Loop')}${row('ap','checkbox','Playing')}${row('px','checkbox','Pixelated')}</div>`;
+h+=`<div class="sec"><h5>Script</h5><select data-k="script" style="width:100%"><option value="">(none)</option>${S.scripts.map(s=>`<option ${s.name==o.script?'selected':''}>${E(s.name)}</option>`).join('')}</select></div>`;const sc=S.scripts.find(s=>s.name==o.script),F=sc?pub(sc.code):[];
+if(F.length)h+=`<div class="sec"><h5>${E(sc.name)} fields</h5>${F.map(f=>{const v=o.props&&f.n in o.props?o.props[f.n]:f.v,L=`<label class="f">${E(f.n)}<input data-p="${f.n}" `;return /^(float|int|double|long)$/.test(f.t)?L+`type="number" value="${E(v)}"></label>`:f.t=='bool'?L+`type="checkbox" ${v?'checked':''}></label>`:L+`type="text" value="${E(v==null?'':v)}" ${f.t=='string'?'':'placeholder="node name"'}></label>`}).join('')}</div>`;
+el.innerHTML=h}
+$('#in').oninput=e=>{const t=e.target,k=t.dataset.k,o=byId(sel);if(o&&t.dataset.p){(o.props=o.props||{})[t.dataset.p]=t.type=='checkbox'?t.checked:t.type=='number'?+t.value||0:t.value;return}if(!k||!o)return;o[k]=t.type=='checkbox'?t.checked:t.type=='number'?+t.value||0:t.value;if(k=='name')tree();if(k=='img')o.sized=0;if(k=='script')insp()};
+function sync(){const o=byId(sel);if(!o)return;document.querySelectorAll('#in [data-k]').forEach(i=>{if(i===document.activeElement||i.tagName=='SELECT')return;const v=o[i.dataset.k];if(i.type=='checkbox')i.checked=!!v;else{const s=typeof v=='number'?Math.round(v*100)/100:v;if(i.value!=s)i.value=s}})}
+// ---------- script editor ----------
+const KW=new Set('public private protected static void class if else for foreach while return new in using this null true false var override switch case break continue int float bool string double'.split(' ')),TY=new Set('MonoBehaviour GameObject Vector2 Input KeyCode Mathf Debug Time Random'.split(' '));
+const hl=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/\/\/.*|"(?:\\.|[^"\\\n])*"|\b[A-Za-z_]\w*\b|\b\d[\d.]*f?\b/g,m=>{const c=m[0]=='/'?'cm':m[0]=='"'?'st':/\d/.test(m[0])?'nm':KW.has(m)?'kw':TY.has(m)?'ty':'';return c?`<i class="${c}">${m}</i>`:m});
+const rehl=()=>{$('#hl').innerHTML=hl(ta.value)+'\n ';$('#hl').scrollTop=ta.scrollTop;$('#hl').scrollLeft=ta.scrollLeft};
+function scr(){const s=S.scripts[cs];$('#ss').innerHTML=S.scripts.map((x,i)=>`<option value="${i}" ${i==cs?'selected':''}>${E(x.name)}.cs</option>`).join('');ta.value=s?s.code:'';ta.disabled=!s;rehl()}
+ta.oninput=()=>{const s=S.scripts[cs];if(!s)return;s.code=ta.value;rehl();const n=(s.code.match(/class\s+(\w+)/)||[])[1];if(n&&n!=s.name){S.objs.forEach(o=>{if(o.script==s.name)o.script=n});s.name=n;$('#ss').options[cs].text=n+'.cs';insp()}};
+ta.onscroll=rehl;
+ta.onkeydown=e=>{const a=ta.selectionStart;if(e.key=='Tab'){e.preventDefault();document.execCommand('insertText',false,'    ')}else if(e.key=='Enter'){e.preventDefault();const ln=ta.value.slice(0,a).split('\n').pop();document.execCommand('insertText',false,'\n'+ln.match(/^\s*/)[0]+(/\{\s*$/.test(ln)?'    ':''))}};
+$('#ss').onchange=e=>{cs=+e.target.value;scr()};
+$('#ns').onclick=()=>{const n='NewScript'+(S.scripts.length+1);S.scripts.push({name:n,code:TPL(n)});cs=S.scripts.length-1;scr();insp()};
+$('#ck').onclick=()=>{const s=S.scripts[cs];if(!s)return;try{compile(s);log(s.name+': no errors','i')}catch(e){log(s.name+': '+e.message,'e')}};
+// ---------- toolbar / persistence ----------
+$('#play').onclick=()=>playing?stop():play();
+$('#add').onchange=e=>{const t=e.target.value;e.target.value='';if(!t||playing)return;pick(mk(t,{name:t,x:Math.round(view.x+cv.clientWidth/2/view.z),y:Math.round(view.y+cv.clientHeight/2/view.z)}).id)};
+const alist=()=>{$('#assets').innerHTML=S.assets.map(a=>`<div class="as" data-id="${a.id}">▣ ${E(a.name)}</div>`).join('')||'<div class="as mu">none yet</div>'};
+const plist=()=>{$('#prefabs').innerHTML=S.prefabs.map(p=>`<div class="as" data-id="${p.id}">⬢ ${E(p.name)} <span class="mu" data-x="1" title="Delete prefab">✕</span></div>`).join('')||'<div class="as mu">none yet</div>'};
+const refresh=()=>{for(const k in AC)delete AC[k];tree();insp();scr();alist();plist()};
+$('#prefabs').onclick=e=>{const d=e.target.closest('.as');if(!d||!d.dataset.id||playing)return;const id=+d.dataset.id;
+if(e.target.dataset.x){S.prefabs=S.prefabs.filter(p=>p.id!=id);S.objs.forEach(o=>{if(o.pf==id)o.pf=0});plist();tree();insp();return}
+const p=S.prefabs.find(p=>p.id==id);if(p){const ns=inst(p,{x:Math.round(view.x+cv.clientWidth/2/view.z),y:Math.round(view.y+cv.clientHeight/2/view.z)});S.objs.push(...ns);pick(ns[0].id)}};
+$('#in').onclick=e=>{const a=e.target.dataset.act,o=byId(sel);if(!a||!o||playing)return;
+if(a=='pf'){const objs=mkP(o.id).objs;let p=S.prefabs.find(p=>p.name==o.name);if(p)p.objs=objs;else S.prefabs.push(p={id:S.nid++,name:o.name,objs});o.pf=p.id;plist()}
+else if(a=='apply'){const p=S.prefabs.find(p=>p.id==o.pf);if(!p)return;p.objs=mkP(o.id).objs;
+S.objs.filter(r=>r.pf==p.id&&r.id!=o.id).forEach(r=>{const k={name:r.name,parent:r.parent,props:r.props};['x','y','rot','sx','sy'].forEach(q=>k[q]=r[q]);const d=sub(r.id);S.objs=S.objs.filter(n=>!d.includes(n));S.objs.push(...inst(p,k))})}
+else o.pf=0;tree();insp()};
+$('#assets').onclick=e=>{const d=e.target.closest('.as'),o=byId(sel);if(d&&d.dataset.id&&o&&o.type=='Sprite'&&!playing){o.img=+d.dataset.id;o.sized=0;insp()}};
+$('#assets').ondblclick=e=>{const d=e.target.closest('.as');if(!d||!d.dataset.id||playing)return;const id=+d.dataset.id;S.assets=S.assets.filter(a=>a.id!=id);S.objs.forEach(o=>{if(o.img==id)o.img=0});delete AC[id];alist();insp()};
+$('#im').onclick=()=>{if(playing)log('Stop playing before importing','w');else $('#fa').click()};
+$('#fa').onchange=e=>{[...e.target.files].forEach(f=>{const r=new FileReader();r.onload=()=>{const a={id:S.nid++,name:f.name,data:r.result},o=byId(sel);S.assets.push(a);alist();if(o&&o.type=='Sprite'){o.img=a.id;o.sized=0;insp()}else pick(mk('Sprite',{name:f.name.replace(/\.\w+$/,''),img:a.id,x:Math.round(view.x+cv.clientWidth/2/view.z),y:Math.round(view.y+cv.clientHeight/2/view.z)}).id)};r.readAsDataURL(f)});e.target.value=''};
+$('#hp').onclick=()=>$('#help').classList.add('on');
+$('#help').onclick=e=>{if(e.target.id=='help'||e.target.id=='hx')$('#help').classList.remove('on')};
+addEventListener('keydown',e=>{if(e.key=='Escape')$('#help').classList.remove('on')});
+$('#nw').onclick=()=>{if(playing)stop();demo();cs=0;refresh()};
+$('#sv').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));a.download='scene.sharp2d.json';a.click()};
+$('#ld').onclick=()=>$('#fi').click();
+$('#fi').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;f.text().then(t=>{try{const j=JSON.parse(t);if(!j.objs)throw Error('not a scene file');if(playing)stop();S=j;S.assets=S.assets||[];S.prefabs=S.prefabs||[];cs=0;sel=0;refresh()}catch(x){log('Load failed: '+x.message,'e')}})};
+try{const j=localStorage.getItem('sharp2d');S=j?JSON.parse(j):null}catch(e){}
+if(!S||!S.objs)demo();S.assets=S.assets||[];S.prefabs=S.prefabs||[];
+setInterval(()=>{try{if(!playing)localStorage.setItem('sharp2d',JSON.stringify(S))}catch(e){}},3000);
+// ---------- dockable panels ----------
+const PN=['Hierarchy','Assets','Prefabs','Inspector','Script','Console'],PM={},DK={l:$('#dl'),r:$('#dr'),b:$('#db')},DEF=()=>({l:['Hierarchy','Assets','Prefabs'],r:['Inspector'],b:['Script','Console'],a:{},s:{l:190,r:250,b:230}});
+PN.forEach(n=>PM[n]=document.querySelector(`.pnl[data-n="${n}"]`));
+let LY;try{LY=JSON.parse(localStorage.getItem('sharp2d-ly'))}catch(e){}
+if(!LY||!LY.s||!LY.a||PN.some(n=>[...'lrb'].filter(k=>(LY[k]||[]).includes(n)).length!=1))LY=DEF();
+function sizes(){const s=LY.s,st=$('#app').style;st.setProperty('--lw',(LY.l.length?s.l:34)+'px');st.setProperty('--rw',(LY.r.length?s.r:34)+'px');st.setProperty('--bh',(LY.b.length?s.b:34)+'px')}
+const saveLY=()=>{try{localStorage.setItem('sharp2d-ly',JSON.stringify(LY))}catch(e){}};
+function mvTab(n,k,i){for(const q of 'lrb')LY[q]=LY[q].filter(x=>x!=n);LY[k].splice(Math.min(i,LY[k].length),0,n);LY.a[k]=n;layout()}
+function show(n){for(const k of 'lrb')if(LY[k].includes(n)&&LY.a[k]!=n){LY.a[k]=n;layout()}}
+function layout(){for(const k of 'lrb'){const d=DK[k],L=LY[k];d.innerHTML='';d.classList.toggle('empty',!L.length);if(L.length&&!L.includes(LY.a[k]))LY.a[k]=L[0];
+const tb=document.createElement('div'),bd=document.createElement('div');tb.className='tabs';bd.className='dbody';
+L.forEach((n,i)=>{const t=document.createElement('div');t.className='tab'+(n==LY.a[k]?' on':'');t.textContent=n;t.draggable=true;t.onclick=()=>{LY.a[k]=n;layout()};t.ondragstart=e=>e.dataTransfer.setData('p',n);
+t.ondragover=e=>e.preventDefault();t.ondrop=e=>{const p=e.dataTransfer.getData('p');if(p){e.preventDefault();e.stopPropagation();d.classList.remove('over');mvTab(p,k,i)}};tb.append(t);PM[n].classList.toggle('on',n==LY.a[k]);bd.append(PM[n])});
+d.append(tb,bd);
+d.ondragover=e=>{if(e.dataTransfer.types.includes('p')){e.preventDefault();d.classList.add('over')}};d.ondragleave=()=>d.classList.remove('over');
+d.ondrop=e=>{const p=e.dataTransfer.getData('p');d.classList.remove('over');if(p){e.preventDefault();mvTab(p,k,1e9)}}}
+sizes();saveLY()}
+[['sl','l',1,'X'],['sr','r',-1,'X'],['sb','b',-1,'Y']].forEach(([id,k,dir,A])=>$('#'+id).onmousedown=e=>{e.preventDefault();const s0=LY.s[k],p0=e['client'+A],mx=A=='X'?innerWidth*.6:innerHeight*.7;
+const mv=ev=>{LY.s[k]=Math.max(120,Math.min(mx,s0+dir*(ev['client'+A]-p0)));sizes()},up=()=>{removeEventListener('mousemove',mv);removeEventListener('mouseup',up);saveLY()};addEventListener('mousemove',mv);addEventListener('mouseup',up)});
+$('#rl').onclick=()=>{LY=DEF();layout()};
+layout();refresh();log('Sharp2D ready. Press Play to run the demo scene.','i');
+let last=0,DT=0;(function f(t){requestAnimationFrame(f);const dt=Math.min((t-last)/1000||0,.05);last=t;DT=dt;if(playing)step(dt);draw();sync()})(0);
+</script></body></html>

@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mocap Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;background:#0f1115;color:#e5e7eb;font:13px system-ui,sans-serif}
+#side{width:270px;padding:14px;display:flex;flex-direction:column;gap:8px;background:#171a21;overflow:auto}
+h1{font-size:19px;margin:0 0 4px}button,select{padding:9px;border:0;border-radius:6px;background:#2a2f3a;color:#e5e7eb;font:inherit;cursor:pointer}
+button:hover{background:#363c4a}button:disabled{opacity:.4}.pri{background:#2b78e4;font-weight:600}.red{background:#b91c1c}
+label{font-weight:600;margin-top:4px}small{color:#8b93a5}hr{border:0;border-top:1px solid #2a2f3a;width:100%}
+#main{flex:1;display:flex;gap:10px;padding:10px;min-width:0}.v{flex:1;position:relative;background:#000;border-radius:8px;overflow:hidden;min-width:0}
+#wrap{position:absolute;inset:0}video,#ov{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.mir{transform:scaleX(-1)}#c3{width:100%;height:100%;display:block;cursor:grab}
+#cd{position:absolute;inset:0;display:none;align-items:center;justify-content:center;font-size:120px;color:#fde047;pointer-events:none}
+#st{font-weight:600;color:#9ca3af}.tag{position:absolute;left:10px;top:8px;color:#9ca3af;font-size:12px;z-index:2}
+</style></head><body>
+<div id="side">
+<h1>Mocap Studio</h1>
+<button id="bCam">📹 Use live camera</button>
+<button id="bVid">📁 Open video file</button>
+<button id="bImp">📥 Import BVH (preview)</button>
+<input id="fV" type="file" accept="video/*" hidden><input id="fB" type="file" accept=".bvh" hidden>
+<hr>
+<button id="bRec" class="red" disabled>🔴 Record</button>
+<button id="bView" disabled>Showing: live</button>
+<label>Pose model</label>
+<select id="model"><option value="full">Full (balanced)</option><option value="heavy" selected>Heavy (most accurate)</option><option value="lite">Lite (fastest)</option></select>
+<label>Live smoothing <small>(One-Euro)</small></label><input id="sm" type="range" min="0" max="100" value="50">
+<label>Export smoothing <small>(frames)</small></label><input id="ex" type="range" min="0" max="4" step=".5" value="1.5">
+<label>Export FPS</label><select id="fps"><option>24</option><option selected>30</option><option>60</option></select>
+<div id="st">Loading…</div><div id="fc" style="color:#8b93a5"></div>
+<div style="flex:1"></div>
+<button id="eB" class="pri" disabled>💾 Export BVH</button><button id="eJ" disabled>💾 Export JSON</button>
+<small>Tip: full body in frame, good light, plain background, camera at hip height, step back ~2.5 m. Start in a T-pose or A-pose for a clean first frame.</small>
+</div>
+<div id="main">
+<div class="v"><span class="tag">CAMERA / VIDEO</span><div id="wrap"><video id="vid" playsinline muted></video><canvas id="ov"></canvas></div><div id="cd"></div></div>
+<div class="v"><span class="tag">3D RIG · drag to orbit, scroll to zoom</span><canvas id="c3"></canvas></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script type="module">
+import {PoseLandmarker,FilesetResolver,DrawingUtils} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+const $=id=>document.getElementById(id),V=(x,y,z)=>new THREE.Vector3(x,y,z);
+const WASM="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const MU=m=>`https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_${m}/float16/latest/pose_landmarker_${m}.task`;
+const vid=$('vid'),ov=$('ov'),octx=ov.getContext('2d'),du=new DrawingUtils(octx);
+let fs,lm,src=null,state='idle',rec=[],recent=[],last=null,clip=null,view='live',aspect=16/9,r0=null,liveSk=null,liveVals=null,fl=[],fc=0,lastT=-1,playStart=0,sc=1,off=0;
+const status=(s,c)=>{$('st').textContent=s;$('st').style.color=c||'#9ca3af'};
+/* ---------- One-Euro filter (adaptive smoothing: steady when still, responsive when moving) ---------- */
+const al=(dt,c)=>1/(1+1/(2*Math.PI*c)/dt);
+class OE{constructor(){this.x=null;this.d=0;this.t=null}
+f(v,t,mc,b){if(this.t===null){this.t=t;this.x=v;return v}const dt=Math.max(t-this.t,1e-3),dv=(v-this.x)/dt;
+this.d+=al(dt,1)*(dv-this.d);const a=al(dt,mc+b*Math.abs(this.d));this.t=t;return this.x+=a*(v-this.x)}}
+const resetFl=()=>{fl=Array.from({length:102},()=>new OE());last=null;recent=[];r0=null;liveSk=null};
+/* ---------- Pose model ---------- */
+async function makeLM(){status('Loading pose model…');if(lm){lm.close();lm=null}
+fs=fs||await FilesetResolver.forVisionTasks(WASM);
+const mk=d=>PoseLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:MU($('model').value),delegate:d},runningMode:'VIDEO',numPoses:1,minPoseDetectionConfidence:.6,minPosePresenceConfidence:.6,minTrackingConfidence:.6});
+try{lm=await mk('GPU')}catch(e){lm=await mk('CPU')}status('Ready','#4ade80')}
+/* ---------- Landmarks -> filtered world coords (X=person's left, Y=up, Z=forward) + root from image ---------- */
+const G=(p,i)=>V(p[i*3],p[i*3+1],p[i*3+2]);
+function ingest(res,t){const w=res.worldLandmarks?.[0],im=res.landmarks?.[0];if(!w)return null;
+const mc=4*Math.pow(.1,$('sm').value/100),p=new Float32Array(99);
+for(let i=0;i<33;i++){const l=w[i],raw=[l.x,-l.y,-l.z],ok=(l.visibility??1)>.4||!last;
+for(let k=0;k<3;k++)p[i*3+k]=ok?fl[i*3+k].f(raw[k],t,mc,4):last.p[i*3+k]}
+const m=(a,b)=>[(im[a].x+im[b].x)/2,(im[a].y+im[b].y)/2],hc=m(23,24),sh=m(11,12);
+const Li=Math.hypot((hc[0]-sh[0])*aspect,hc[1]-sh[1])||1e-3,Lw=G(p,11).add(G(p,12)).multiplyScalar(.5).distanceTo(G(p,23).add(G(p,24)).multiplyScalar(.5));
+const r=[fl[99].f(hc[0],t,mc,1),fl[100].f(hc[1],t,mc,1),fl[101].f(Lw/Li,t,.3,0)];
+return last={p,r}}
+/* ---------- Skeleton from measured bone lengths (median over the take) ---------- */
+const med=a=>{a=a.slice().sort((x,y)=>x-y);return a[a.length>>1]||0};
+function measure(fr){const S=fr.length>200?fr.filter((_,i)=>i%Math.ceil(fr.length/200)===0):fr,mid=(p,a,b)=>G(p,a).add(G(p,b)).multiplyScalar(.5),d=(p,a,b)=>G(p,a).distanceTo(G(p,b)),m=f=>med(S.map(f)),
+sy=(a,b,c,e)=>(m(p=>d(p,a,b))+m(p=>d(p,c,e)))/2;
+return{sw:m(p=>d(p,11,12)),hw:m(p=>d(p,23,24)),sp:m(p=>mid(p,11,12).distanceTo(mid(p,23,24))),nk:m(p=>mid(p,11,12).distanceTo(mid(p,7,8))),
+ua:sy(11,13,12,14),fa:sy(13,15,14,16),hl:m(p=>(mid(p,17,19).distanceTo(G(p,15))+mid(p,18,20).distanceTo(G(p,16)))/2),th:sy(23,25,24,26),sh:sy(25,27,26,28),ft:sy(27,31,28,32)}}
+function mkSkel(L){const J=[],add=(n,p,o,e)=>J.push({n,p,o,end:!!e,ch:e?[]:['Xrotation'].length?['Zrotation','Xrotation','Yrotation']:[]});
+add('Hips',-1,V(0,0,0));add('Spine',0,V(0,L.sp/2,0));add('Chest',1,V(0,L.sp/2,0));add('Neck',2,V(0,L.nk*.4,0));add('Head',3,V(0,L.nk*.6,0));add('HeadEnd',4,V(0,.12,0),1);
+for(const[s,g]of[['Left',1],['Right',-1]]){const b=J.length;add(s+'Arm',2,V(g*L.sw/2,0,0));add(s+'ForeArm',b,V(g*L.ua,0,0));add(s+'Hand',b+1,V(g*L.fa,0,0));add(s+'HandEnd',b+2,V(g*L.hl,0,0),1)}
+for(const[s,g]of[['Left',1],['Right',-1]]){const b=J.length;add(s+'UpLeg',0,V(g*L.hw/2,0,0));add(s+'Leg',b,V(0,-L.th,0));add(s+'Foot',b+1,V(0,-L.sh,0));add(s+'ToeEnd',b+2,V(0,-L.ft*.4,L.ft*.92),1)}
+J[0].ch=['Xposition','Yposition','Zposition','Zrotation','Xrotation','Yrotation'];return J}
+/* ---------- Retarget: landmarks -> local joint rotations (ZXY Euler, matches BVH channels) ---------- */
+const mq=(x,y,z)=>new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,y,z));
+function frameYX(up,ax){const y=up.clone().normalize(),z=new THREE.Vector3().crossVectors(ax,y);if(z.lengthSq()<1e-8)return new THREE.Quaternion();z.normalize();return mq(new THREE.Vector3().crossVectors(y,z),y,z)}
+function solveVals(p,r,sk,r0){const g=i=>G(p,i),mid=(a,b)=>g(a).add(g(b)).multiplyScalar(.5),sub=(a,b)=>g(a).sub(g(b)),Q=[],
+up=mid(11,12).sub(mid(23,24)),X=V(1,0,0),mX=V(-1,0,0),mY=V(0,-1,0),rf=sk[17].o.clone().normalize(),
+sw=(rest,a,b)=>new THREE.Quaternion().setFromUnitVectors(rest,b.clone().sub(a).normalize());
+Q[0]=frameYX(up,sub(23,24));Q[2]=frameYX(up,sub(11,12));Q[1]=Q[0].clone().slerp(Q[2],.5);
+const ax=sub(7,8),f=g(0).sub(mid(7,8));f.addScaledVector(ax,-f.dot(ax)/(ax.lengthSq()||1));
+if(f.lengthSq()>1e-8&&ax.lengthSq()>1e-8){const z=f.normalize(),y=new THREE.Vector3().crossVectors(z,ax).normalize();Q[4]=mq(new THREE.Vector3().crossVectors(y,z),y,z)}else Q[4]=Q[2].clone();
+Q[3]=Q[2].clone().slerp(Q[4],.5);
+[[6,X,11,13,15,17,19],[10,mX,12,14,16,18,20]].forEach(([i,R,s,e,w,a,b])=>{Q[i]=sw(R,g(s),g(e));Q[i+1]=sw(R,g(e),g(w));Q[i+2]=sw(R,g(w),mid(a,b))});
+[[14,23,25,27,31],[18,24,26,28,32]].forEach(([i,h,k,a,t])=>{Q[i]=sw(mY,g(h),g(k));Q[i+1]=sw(mY,g(k),g(a));Q[i+2]=sw(rf,g(a),g(t))});
+const lh=-(sk[15].o.y+sk[16].o.y),v=[(r[0]-r0[0])*aspect*r[2],lh-(r[1]-r0[1])*r[2],-(r[2]-r0[2])/.73];
+sk.forEach((j,i)=>{if(j.end)return;const q=j.p<0?Q[i]:Q[j.p].clone().invert().multiply(Q[i]),e=new THREE.Euler().setFromQuaternion(q,'ZXY'),D=180/Math.PI;v.push(e.z*D,e.x*D,e.y*D)});return v}
+/* ---------- Generic forward kinematics (used for preview of live data, takes and imported BVH) ---------- */
+function fk(J,v){let c=0;const M=[];return J.map((j,i)=>{const m=new THREE.Matrix4().makeTranslation(j.o.x,j.o.y,j.o.z);
+for(const ch of j.ch){const x=v[c++],a=x*Math.PI/180,k=ch[0];const t=new THREE.Matrix4();
+if(ch.endsWith('position'))t.makeTranslation(k==='X'?x:0,k==='Y'?x:0,k==='Z'?x:0);else t[k==='X'?'makeRotationX':k==='Y'?'makeRotationY':'makeRotationZ'](a);m.multiply(t)}
+if(j.p>=0)m.premultiply(M[j.p]);M[i]=m;return V(0,0,0).setFromMatrixPosition(m)})}
+/* ---------- Build a take: resample to constant FPS -> Gaussian smooth -> solve -> unwrap -> ground ---------- */
+function buildClip(fr,fps,sig){if(fr.length<2)return null;fr=fr.slice().sort((a,b)=>a.t-b.t);const t0=fr[0].t,n=Math.max(2,Math.floor((fr.at(-1).t-t0)*fps)+1),D=102,A=[];let k=0;
+for(let i=0;i<n;i++){const t=t0+i/fps;while(k<fr.length-2&&fr[k+1].t<t)k++;const a=fr[k],b=fr[k+1],u=Math.min(1,Math.max(0,(t-a.t)/(b.t-a.t||1))),o=new Float32Array(D);
+for(let j=0;j<99;j++)o[j]=a.p[j]+(b.p[j]-a.p[j])*u;for(let j=0;j<3;j++)o[99+j]=a.r[j]+(b.r[j]-a.r[j])*u;A.push(o)}
+let S=A;if(sig>0){const R=Math.ceil(sig*3),w=[];let s=0;for(let j=-R;j<=R;j++){const g=Math.exp(-j*j/(2*sig*sig));w.push(g);s+=g}
+S=A.map((_,i)=>{const o=new Float32Array(D);for(let j=-R;j<=R;j++){const q=A[Math.min(n-1,Math.max(0,i+j))],g=w[j+R]/s;for(let c=0;c<D;c++)o[c]+=q[c]*g}return o})}
+const sk=mkSkel(measure(S)),R0=S[0].slice(99),vals=S.map(o=>solveVals(o,o.slice(99),sk,R0));
+for(let f=1;f<n;f++)for(let c=3;c<vals[f].length;c++)vals[f][c]-=360*Math.round((vals[f][c]-vals[f-1][c])/360);
+let mn=1e9;vals.forEach(v=>fk(sk,v).forEach(q=>mn=Math.min(mn,q.y)));vals.forEach(v=>v[1]-=mn);
+return{sk,vals,fps}}
+/* ---------- Export / import ---------- */
+const f6=o=>[o.x,o.y,o.z].map(x=>x.toFixed(6)).join(' ');
+function bvhText(c){let s='HIERARCHY\n';const kids=i=>c.sk.flatMap((j,k)=>j.p===i?[k]:[]);
+const w=(i,d)=>{const j=c.sk[i],I='  '.repeat(d);s+=I+(j.p<0?'ROOT '+j.n:j.end?'End Site':'JOINT '+j.n)+'\n'+I+'{\n'+I+'  OFFSET '+f6(j.o)+'\n';
+if(j.ch.length)s+=I+'  CHANNELS '+j.ch.length+' '+j.ch.join(' ')+'\n';kids(i).forEach(k=>w(k,d+1));s+=I+'}\n'};
+w(0,0);s+=`MOTION\nFrames: ${c.vals.length}\nFrame Time: ${(1/c.fps).toFixed(6)}\n`;c.vals.forEach(v=>s+=v.map(x=>x.toFixed(5)).join(' ')+'\n');return s}
+function parseBVH(txt){const t=txt.replace(/\r/g,'').split(/\s+/).filter(Boolean);let i=1;const J=[];
+const joint=par=>{const kw=t[i++];let n;if(kw==='End'){i++;n=(J[par]?.n||'')+'End'}else n=t[i++];const idx=J.length,j={n,p:par,o:V(0,0,0),ch:[],end:kw==='End'};J.push(j);i++;
+while(t[i]!=='}'){const k=t[i++];if(k==='OFFSET'){j.o.set(+t[i],+t[i+1],+t[i+2]);i+=3}else if(k==='CHANNELS'){const c=+t[i++];j.ch=t.slice(i,i+c);i+=c}else{i--;joint(idx)}}i++};
+joint(-1);if(t[i]!=='MOTION')throw Error('No MOTION block');i++;i++;const nf=+t[i++];i+=2;const dt=+t[i++],nc=J.reduce((a,j)=>a+j.ch.length,0),vals=[];
+for(let f=0;f<nf;f++){const row=t.slice(i,i+nc).map(Number);if(row.length<nc||row.some(isNaN))break;vals.push(row);i+=nc}
+if(!vals.length)throw Error('No motion frames');return{sk:J,vals,fps:1/dt}}
+const dl=(name,data,type)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click()};
+const take=()=>buildClip(rec,+$('fps').value,+$('ex').value);
+$('eB').onclick=()=>{const c=take();c?dl('animation.bvh',bvhText(c),'text/plain'):status('Nothing recorded yet','#f87171')};
+$('eJ').onclick=()=>{const c=take();if(!c)return status('Nothing recorded yet','#f87171');
+dl('animation.json',JSON.stringify({format:'mocap-studio',fps:c.fps,upAxis:'Y',units:'meters',rotationOrder:'ZXY',
+joints:c.sk.map(j=>({name:j.n,parent:j.p<0?null:c.sk[j.p].n,offset:[j.o.x,j.o.y,j.o.z],channels:j.ch})),frames:c.vals.map(v=>v.map(x=>+x.toFixed(5)))}),'application/json')};
+/* ---------- Source handling ---------- */
+function size(){ov.width=vid.videoWidth;ov.height=vid.videoHeight;aspect=vid.videoWidth/vid.videoHeight}
+function stopCam(){vid.srcObject?.getTracks().forEach(t=>t.stop());vid.srcObject=null}
+function setClip(c){clip=c;playStart=performance.now();$('eB').disabled=$('eJ').disabled=!rec.length&&!(c&&c.imported);$('bView').disabled=!c}
+function setView(v){view=v;$('bView').textContent='Showing: '+(v==='live'?'live':'playback')}
+$('bCam').onclick=async()=>{try{stopCam();await makeLM();vid.loop=false;vid.removeAttribute('src');
+vid.srcObject=await navigator.mediaDevices.getUserMedia({video:{width:1280,height:720,frameRate:30},audio:false});await vid.play();size();
+src='cam';resetFl();rec=[];setClip(null);setView('live');vid.classList.add('mir');ov.classList.add('mir');$('bRec').disabled=false;status('Live camera active','#4ade80')}catch(e){status('Camera error: '+e.message,'#f87171')}};
+$('bVid').onclick=()=>$('fV').click();$('fV').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{stopCam();await makeLM();src='vid';$('bRec').disabled=true;
+vid.classList.remove('mir');ov.classList.remove('mir');vid.src=URL.createObjectURL(f);vid.loop=true;await new Promise(r=>vid.onloadedmetadata=r);size();resetFl();rec=[];vid.pause();
+const fps=+$('fps').value,n=Math.floor(vid.duration*fps);
+for(let k=0;k<n;k++){const t=(k+.25)/fps,pr=new Promise(r=>vid.addEventListener('seeked',r,{once:true}));vid.currentTime=t;await pr;
+handle(lm.detectForVideo(vid,Math.round(t*1000)),t,true);status(`Analysing video… ${Math.round(k/n*100)}%`,'#fbbf24')}
+setClip(buildClip(rec,fps,+$('ex').value));setView('clip');vid.play();status(`Video processed: ${rec.length} frames`,'#4ade80')}catch(er){status('Video error: '+er.message,'#f87171')}e.target.value=''};
+$('bImp').onclick=()=>$('fB').click();$('fB').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const c=parseBVH(await f.text());c.imported=1;stopCam();src='bvh';vid.pause();
+octx.clearRect(0,0,ov.width,ov.height);rec=[];setClip(c);setView('clip');$('bRec').disabled=true;fitView(c);status(`Imported ${c.vals.length} frames, ${c.sk.length} joints`,'#4ade80')}catch(er){status('BVH import failed: '+er.message,'#f87171')}e.target.value=''};
+$('bView').onclick=()=>setView(view==='live'?'clip':'live');
+$('model').onchange=()=>src&&makeLM().then(()=>{resetFl();status('Model switched','#4ade80')});
+function handle(res,t,keep){octx.clearRect(0,0,ov.width,ov.height);const im=res.landmarks?.[0];
+if(im){du.drawConnectors(im,PoseLandmarker.POSE_CONNECTIONS,{color:'#4ade80',lineWidth:3});du.drawLandmarks(im,{radius:3,color:'#f43f5e'})}
+const f=ingest(res,t);if(!f)return;recent.push(f.p);if(recent.length>90)recent.shift();
+if(!liveSk||++fc%15===0)liveSk=mkSkel(measure(recent));if(!r0)r0=f.r;liveVals=solveVals(f.p,f.r,liveSk,r0);
+if(keep||state==='rec')rec.push({t,p:f.p,r:f.r})}
+/* ---------- Recording ---------- */
+let cdTimer;const cd=$('cd');
+$('bRec').onclick=()=>{if(state==='rec'){state='idle';$('bRec').textContent='🔴 Record';const c=take();if(c){setClip(c);setView('clip');status(`Recorded ${rec.length} frames (${(rec.length/Math.max(1,(rec.at(-1).t-rec[0].t))).toFixed(0)} fps captured)`,'#4ade80')}return}
+if(state==='cd'){clearInterval(cdTimer);cd.style.display='none';state='idle';$('bRec').textContent='🔴 Record';return}
+state='cd';let n=3;cd.style.display='flex';cd.textContent=n;$('bRec').textContent='Cancel';
+cdTimer=setInterval(()=>{if(--n>0)return cd.textContent=n;clearInterval(cdTimer);cd.style.display='none';state='rec';rec=[];resetFl();setView('live');setClip(null);$('bRec').textContent='⏹ Stop';status('RECORDING…','#f87171')},1000)};
+/* ---------- 3D viewport ---------- */
+const cv=$('c3'),rn=new THREE.WebGLRenderer({canvas:cv,antialias:true}),scn=new THREE.Scene(),cam=new THREE.PerspectiveCamera(45,1,.05,100);
+scn.background=new THREE.Color(0x14161b);scn.add(new THREE.GridHelper(4,16,0x3a3f4b,0x252932));
+const grp=new THREE.Group();scn.add(grp);const pos=new Float32Array(3*64),lg=new THREE.BufferGeometry();lg.setAttribute('position',new THREE.BufferAttribute(pos,3));
+const lines=new THREE.LineSegments(lg,new THREE.LineBasicMaterial({color:0x22d3ee})),pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(pos,3));
+const pts=new THREE.Points(pg,new THREE.PointsMaterial({color:0xffffff,size:7,sizeAttenuation:false}));lines.frustumCulled=pts.frustumCulled=false;grp.add(lines,pts);
+let yaw=.5,pit=.25,dist=4;const tgt=V(0,.9,0);
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);cv.onpointermove=m=>{yaw-=m.movementX*.01;pit=Math.max(-1.4,Math.min(1.4,pit+m.movementY*.01))}};cv.onpointerup=()=>cv.onpointermove=null;
+cv.onwheel=e=>{e.preventDefault();dist=Math.max(1,Math.min(15,dist*(1+e.deltaY*.001)))};
+function fitView(c){const P=fk(c.sk,c.vals[0]);let a=1e9,b=-1e9;P.forEach(q=>{a=Math.min(a,q.y);b=Math.max(b,q.y)});sc=b-a>.01?1.7/(b-a):1;off=-a*sc}
+function draw(sk,v){const P=fk(sk,v);let k=0;sk.forEach((j,i)=>{if(j.p<0)return;const a=P[j.p],b=P[i];pos.set([a.x,a.y,a.z,b.x,b.y,b.z],k*6);k++});
+lg.setDrawRange(0,k*2);P.forEach((q,i)=>pos.set([q.x,q.y,q.z],(k*2+i)*3));
+const nl=k*2;lines.geometry.attributes.position.needsUpdate=true;pg.setDrawRange(nl,P.length);pg.attributes.position.needsUpdate=true;grp.scale.setScalar(sc);grp.position.y=off}
+new ResizeObserver(()=>{const r=cv.parentElement.getBoundingClientRect();rn.setSize(r.width,r.height,false);rn.setPixelRatio(devicePixelRatio);cam.aspect=r.width/r.height;cam.updateProjectionMatrix()}).observe(cv.parentElement);
+function loop(){requestAnimationFrame(loop);
+if(src==='cam'&&lm&&vid.readyState>=2&&vid.currentTime!==lastT){lastT=vid.currentTime;const t=performance.now();try{handle(lm.detectForVideo(vid,t),t/1000)}catch(e){}if(state==='rec')$('fc').textContent='Frames: '+rec.length}
+if(view==='clip'&&clip){const n=clip.vals.length,t=src==='vid'&&!vid.paused?vid.currentTime:(performance.now()-playStart)/1000,i=Math.floor(t*clip.fps)%n;draw(clip.sk,clip.vals[Math.max(0,i)]);sc=src==='bvh'?sc:1;off=src==='bvh'?off:0}
+else if(liveVals&&liveSk){sc=1;off=0;draw(liveSk,liveVals);grp.position.y=0}
+cam.position.set(tgt.x+dist*Math.sin(yaw)*Math.cos(pit),tgt.y+dist*Math.sin(pit),tgt.z+dist*Math.cos(yaw)*Math.cos(pit));cam.lookAt(tgt);rn.render(scn,cam)}
+loop();makeLM().catch(e=>status('Could not load MediaPipe (internet needed on first load): '+e.message,'#f87171'));
+</script></body></html>
